@@ -11,6 +11,7 @@ Usage:  python fetch_macro.py        Needs: requests, pandas.
 """
 import io
 import sys
+import time
 from pathlib import Path
 
 import pandas as pd
@@ -22,10 +23,16 @@ START = "2025-01-01"
 UA = {"User-Agent": "Mozilla/5.0 (compatible; macro-research-script/1.0)"}
 
 
-def get(url, **kw):
-    r = requests.get(url, headers=UA, timeout=90, **kw)
-    r.raise_for_status()
-    return r
+def get(url, tries=3, **kw):
+    for attempt in range(tries):
+        try:
+            r = requests.get(url, headers=UA, timeout=(20, 150), **kw)
+            r.raise_for_status()
+            return r
+        except Exception:
+            if attempt == tries - 1:
+                raise
+            time.sleep(15)
 
 
 def fred(series, col, out, monthly=False):

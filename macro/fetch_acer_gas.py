@@ -99,7 +99,7 @@ def main():
         print("Expected about: 2026-08-14, eu_lng 59.377, spread -2.047, ttf_est 61.424")
         return
 
-    old = pd.read_csv(OUT) if OUT.exists() else pd.DataFrame()
+    old = pd.read_csv(OUT, dtype={"date": str}) if OUT.exists() else pd.DataFrame()
     start = a.from_id or (int(old["id"].max()) + 1 if len(old) else KNOWN_ID)
     rows, misses, i = [], 0, start
     while misses < 5 and len(rows) + misses < a.max:   # 5 empty ids in a row = caught up
@@ -118,6 +118,7 @@ def main():
     if not rows:
         print("nothing new"); return
     new = pd.DataFrame(rows)
+    new["date"] = new["date"].astype(str)
     df = pd.concat([old, new]).drop_duplicates("date", keep="last").sort_values("date")
     OUT.parent.mkdir(exist_ok=True)
     df.to_csv(OUT, index=False)
