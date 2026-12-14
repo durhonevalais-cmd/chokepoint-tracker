@@ -44,17 +44,23 @@ def day_of(a):
     raise ValueError(f"unreadable date {d!r}")
 
 
-def stats(where, group, field):
-    out = json.dumps([{"statisticType": "sum", "onStatisticField": field, "outStatisticFieldName": "v"}])
-    return [f["attributes"] for f in q(where=where, groupByFieldsForStatistics=group, outStatistics=out)["features"]]
+def stats(year):
+    out = json.dumps([{"statisticType": "sum", "onStatisticField": "n_tanker", "outStatisticFieldName": "n"},
+                      {"statisticType": "sum", "onStatisticField": "capacity_tanker", "outStatisticFieldName": "c"}])
+    return [f["attributes"] for f in q(where=f"year={year}", groupByFieldsForStatistics="portid,year,month",
+                                       outStatistics=out)["features"]]
 
 
-# Sums are done by the server (a few hundred rows), which keeps within PortWatch's request quota.
+# PortWatch allows 10,000 "request units" a minute and a query costs roughly one unit per row it scans,
+# so ask for one year at a time and wait a minute between queries.
 tank, cap = {}, {}
-for a in stats("year>2024", "portid,year,month", "n_tanker"):
-    tank.setdefault(a["portid"], {})[(int(a["year"]), int(a["month"]))] = int(a["v"] or 0)
-for a in stats("year>2024", "portid,year", "capacity_tanker"):
-    cap.setdefault(a["portid"], {})[int(a["year"])] = a["v"] or 0
+for y in range(2025, dt.date.today().year + 1):
+    for a in stats(y):
+        m = (int(a["year"]), int(a["month"]))
+        tank.setdefault(a["portid"], {})[m] = int(a["n"] or 0)
+        cap.setdefault(a["portid"], {})[m[0]] = cap.get(a["portid"], {}).get(m[0], 0) + (a["c"] or 0)
+    print(f"  {y}: done", flush=True)
+    time.sleep(65)
 hz, offset = {}, 0
 for _ in range(5):
     j = q(where="portid='chokepoint6' AND year>2024", outFields="date,n_tanker", orderByFields="date",
