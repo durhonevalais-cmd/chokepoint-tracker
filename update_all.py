@@ -30,8 +30,12 @@ results = []
 for folder, script in STEPS:
     t = time.time()
     print(f"\n=== {folder}/{script}", flush=True)
-    r = subprocess.run([sys.executable, script], cwd=ROOT / folder)
-    results.append((f"{folder}/{script}", r.returncode, time.time() - t))
+    try:
+        code = subprocess.run([sys.executable, "-u", script], cwd=ROOT / folder, timeout=600).returncode
+    except subprocess.TimeoutExpired:
+        print("  stopped after 10 minutes")
+        code = -1
+    results.append((f"{folder}/{script}", code, time.time() - t))
 
 print("\nSummary")
 for name, code, secs in results:

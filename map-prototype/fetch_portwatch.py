@@ -23,7 +23,7 @@ def q(**p):
     p.setdefault("f", "json")
     for attempt in range(3):
         try:
-            r = requests.get(URL, params=p, headers=UA, timeout=90)
+            r = requests.get(URL, params=p, headers=UA, timeout=(20, 60))
             r.raise_for_status()
             j = r.json()
             if "features" in j:
@@ -46,13 +46,14 @@ def day_of(a):
 
 
 rows, offset = [], 0
-while True:
+for _ in range(60):   # at most 60 pages of 2,000 rows; stops early when the service says there is no more
     j = q(where="year>2024", outFields=FIELDS, orderByFields="date,portid", resultOffset=offset,
           resultRecordCount=2000, returnGeometry="false")
     page = [f["attributes"] for f in j["features"]]
     rows += page
     offset += len(page)
-    if not page or not j.get("exceededTransferLimit"):
+    print(f"  page {_ + 1}: {len(page)} rows", flush=True)
+    if not page or (len(page) < 2000 and not j.get("exceededTransferLimit")):
         break
 print(f"{len(rows)} daily rows")
 
