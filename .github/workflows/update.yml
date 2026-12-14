@@ -1,0 +1,54 @@
+name: Daily data update
+
+on:
+  schedule:
+    - cron: "30 7 * * *"   # 07:30 UTC every day
+  workflow_dispatch:        # run it by hand from the Actions tab
+  push:
+    branches: [main]
+    paths-ignore: ["**/raw/**", "**/data/*.json"]
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Refresh data (a failed source keeps its old data)
+        run: python update_all.py || echo "Some steps failed; their previous data stays in place."
+      - name: Save the new data to the repository
+        run: |
+          git config user.name "tracker-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add map-prototype/raw macro/raw map-prototype/site/data
+          git diff --cached --quiet || git commit -m "Daily data update $(date -u +%F)"
+          git push
+      - run: python build_public.py
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: update
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

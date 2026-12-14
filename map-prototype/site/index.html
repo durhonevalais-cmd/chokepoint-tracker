@@ -1,0 +1,711 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chokepoint Cargo Tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="lib/leaflet.css">
+<style>
+/* VOICE work: a financial paper's graphics desk, dense and exact
+   IDEA a nautical chart with a transit gauge pinned on every chokepoint
+   PICTURE the world map, each chokepoint a ring sized by tanker transits a day, coloured by change vs 2025
+   COLOUR chart buff land on white sea, ink navy, magenta for falls, deep blue for rises; night chart at dark
+   TYPE Barlow Semi Condensed for headings and figures + Barlow for text
+   LAYOUT finding + four figures across the top; map with side panel; timeline under the map; phone stacks title, map, timeline, panel */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b1726);--sea:light-dark(#f4f8fb,#0e1f33);--land:light-dark(#eadfc3,#26303d);--border:light-dark(#cdbf9c,#3b4757);--ink:light-dark(#10223a,#e6edf5);--mute:light-dark(#5a6779,#9aa8ba);--rule:light-dark(#dde3ea,#22344b);--panel:light-dark(#ffffff,#0f1d30);--fall:light-dark(#c8106e,#ff4fa0);--rise:light-dark(#1f5fb2,#5aa6ff);--flat:light-dark(#8a96a6,#7d8a9c);--port:light-dark(#10223a,#e6edf5);--ship:light-dark(#10223a,#f2f5f9);--crude:light-dark(#6b3d14,#e0a35f);--prod:light-dark(#d08300,#f5bd4f);--lng:light-dark(#00808a,#3fd0d6);--lpg:light-dark(#7442c8,#b993f5)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.fig-n{font-family:"Barlow Semi Condensed",Barlow,sans-serif;letter-spacing:-.01em}
+.wrap{padding:20px max(2.5vw,16px) 0}
+header{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:16px 32px;align-items:end;padding-bottom:16px;border-bottom:1px solid var(--rule)}
+h1{font-size:clamp(28px,3.4vw,44px);line-height:1.05;margin:0 0 8px;font-weight:700;text-wrap:balance}
+.dek{margin:0;color:var(--mute);max-width:62ch}
+.figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.fig-c{border-left:1px solid var(--rule);padding:2px 0 2px 12px;cursor:pointer;background:none;color:inherit;font:inherit;text-align:left;border-top:0;border-right:0;border-bottom:0;min-height:44px}
+.fig-c:hover .fig-l{text-decoration:underline}
+.fig-l{font-size:13px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fig-n{font-size:clamp(22px,2.4vw,30px);font-weight:700;line-height:1.1;white-space:nowrap}
+.fig-n small{font-size:14px;font-weight:500;color:var(--mute)}
+.fig-d{font-size:14px;font-weight:600;white-space:nowrap}
+.main{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:0;border-bottom:1px solid var(--rule)}
+#map{height:clamp(420px,66vh,760px);background:var(--sea);border-right:1px solid var(--rule)}
+.leaflet-container{background:var(--sea);font:inherit}
+aside{height:clamp(420px,66vh,760px);overflow-y:auto;padding:16px 18px;background:var(--panel)}
+aside h2{font-size:26px;line-height:1.1;margin:0 0 4px}
+aside h3{font-size:16px;margin:18px 0 6px}
+.sub{color:var(--mute);font-size:14px;margin:0 0 10px}
+.back{border:1px solid var(--rule);background:none;color:var(--ink);font:500 14px Barlow,sans-serif;padding:8px 12px;border-radius:6px;cursor:pointer;margin-bottom:12px;min-height:40px}
+.btn{border:0;background:var(--ink);color:var(--bg);font:600 15px Barlow,sans-serif;padding:10px 14px;border-radius:6px;cursor:pointer;min-height:44px}
+.back:focus-visible,.btn:focus-visible,.fig-c:focus-visible,input:focus-visible,.row:focus-visible{outline:2px solid var(--rise);outline-offset:2px}
+dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 14px;margin:0;font-size:15px}
+dt{color:var(--mute)}dd{margin:0;overflow-wrap:anywhere}
+.rank{display:grid;gap:2px;margin-top:6px}
+.row{display:grid;grid-template-columns:minmax(0,8.5em) minmax(0,1fr) 4.2em;gap:8px;align-items:center;font-size:14px;padding:5px 4px;border-radius:4px;cursor:pointer;background:none;border:0;color:inherit;text-align:left;font-family:inherit}
+.row:hover{background:color-mix(in srgb,var(--rule) 55%,transparent)}
+.row .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .v{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:600}
+.track{position:relative;height:10px}
+.track i{position:absolute;top:0;height:10px;border-radius:2px}
+.track b{position:absolute;left:50%;top:-3px;bottom:-3px;width:1px;background:var(--mute)}
+.bars{display:flex;align-items:flex-end;gap:2px;height:90px;border-bottom:1px solid var(--rule);margin-top:6px}
+.bars span{flex:1;background:var(--flat);border-radius:1px 1px 0 0;min-height:1px}
+.bars span.on{background:var(--ink)}
+.bars-x{display:flex;justify-content:space-between;font-size:13px;color:var(--mute)}
+.fig{position:relative;height:150px;margin-top:6px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font:13px Barlow,sans-serif;fill:var(--mute);paint-order:stroke;stroke:var(--panel);stroke-width:4px}
+.note{font-size:14px;color:var(--mute);border-left:2px solid var(--fall);padding-left:10px;margin:12px 0}
+.tag{display:inline-block;font-size:13px;font-weight:600;padding:1px 8px;border-radius:10px;background:color-mix(in srgb,var(--fall) 14%,transparent);color:var(--fall)}
+.timeline{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;align-items:center;padding:12px 0}
+.tl-lab{font:700 22px "Barlow Semi Condensed",sans-serif;white-space:nowrap;min-width:6.5em}
+.tl-lab small{display:block;font:500 13px Barlow,sans-serif;color:var(--mute)}
+.tl-body{position:relative}
+.tl-bars{display:flex;align-items:flex-end;gap:2px;height:34px;padding:0 9px}
+.tl-bars span{flex:1;background:color-mix(in srgb,var(--flat) 45%,transparent);border-radius:1px}
+.tl-bars span.on{background:var(--fall)}
+.tl-x{display:flex;justify-content:space-between;font-size:13px;color:var(--mute);padding:0 9px}
+input[type=range]{width:100%;margin:4px 0;accent-color:var(--fall);height:28px}
+.play{width:44px;height:44px;border-radius:50%;border:1px solid var(--rule);background:var(--panel);color:var(--ink);cursor:pointer;font-size:16px}
+.shipbar{display:none;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;align-items:center;padding:0 0 12px}
+.shipbar.show{display:grid}
+.shiptog{display:flex;align-items:center;gap:6px;font:600 15px Barlow,sans-serif;white-space:nowrap;min-height:44px;cursor:pointer}
+.shiptog input{width:18px;height:18px;accent-color:var(--ink)}
+.shipbar .tl-lab{font-size:18px}
+.sample{display:inline-block;font:600 13px Barlow,sans-serif;background:var(--ink);color:var(--bg);padding:1px 8px;border-radius:3px}
+.legend{position:absolute;z-index:500;left:10px;bottom:10px;background:color-mix(in srgb,var(--panel) 92%,transparent);border:1px solid var(--rule);border-radius:6px;padding:8px 10px;font-size:13px;line-height:1.35;max-width:230px;pointer-events:none}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+.cp-lab{background:none;border:0;box-shadow:none;font:600 13px "Barlow Semi Condensed",sans-serif;color:var(--ink);padding:0;text-shadow:0 0 3px var(--sea),0 0 3px var(--sea),0 0 3px var(--sea)}
+.cp-lab::before{display:none}
+.region{font:italic 500 14px Barlow,sans-serif;color:var(--mute);white-space:nowrap;text-shadow:0 0 3px var(--sea)}
+.ship svg{display:block;overflow:visible}
+.ship path{fill:var(--c);stroke:var(--c);stroke-width:1.4}
+.ship.ballast path{fill:var(--sea)}
+.ship.unsure path{fill:var(--sea);stroke-dasharray:2 1.5}
+.ship.sel path{stroke:var(--fall);stroke-width:2.6}
+.ship.k-crude{--c:var(--crude)}.ship.k-products,.ship.k-crude-or-products{--c:var(--prod)}.ship.k-LNG{--c:var(--lng)}.ship.k-LPG{--c:var(--lpg)}
+.sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.basis{margin:6px 0 0;padding-left:18px;font-size:14px;color:var(--mute)}
+.vol{display:grid;grid-template-columns:minmax(0,7.5em) minmax(0,1fr) minmax(0,1fr);gap:4px 10px;font-size:14px;align-items:center;margin-top:6px}
+.vol .h{color:var(--mute);font-size:13px}
+.vol .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:600}
+.big{font:700 30px/1.1 "Barlow Semi Condensed",sans-serif;margin:4px 0}
+.ship.stale{opacity:.4}
+.port-i{width:10px;height:10px;background:var(--port);border:2px solid var(--sea);transform:rotate(45deg)}
+.port-i.sel{background:var(--fall)}
+footer{padding:16px 0 28px;font-size:14px;color:var(--mute);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 32px}
+footer p{margin:0 0 6px}
+footer a{color:inherit}
+.leaflet-control-zoom a{background:var(--panel)!important;color:var(--ink)!important;border-color:var(--rule)!important}
+.leaflet-control-attribution{background:color-mix(in srgb,var(--panel) 85%,transparent)!important;color:var(--mute)!important;font-size:12px}
+.leaflet-control-attribution a{color:inherit!important}
+.seg{display:inline-flex;border:1px solid var(--rule);border-radius:6px;overflow:hidden;margin-top:12px}
+.seg button{border:0;background:var(--panel);color:var(--ink);font:500 14px Barlow,sans-serif;padding:8px 12px;cursor:pointer;min-height:40px}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.method{font-size:14px;color:var(--mute);margin-top:14px;border-top:1px solid var(--rule);padding-top:10px}
+.method p{margin:0 0 6px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 0}
+.chips button{border:1px solid var(--rule);background:var(--panel);color:var(--ink);border-radius:16px;padding:6px 12px;font:500 14px Barlow,sans-serif;cursor:pointer;min-height:36px}
+.chips button:hover{border-color:var(--ink)}
+.tabs{display:flex;gap:0;border-bottom:1px solid var(--rule);margin:-4px 0 16px}
+.tabs a{font:600 16px "Barlow Semi Condensed",sans-serif;color:var(--mute);text-decoration:none;padding:10px 16px 9px;border-bottom:3px solid transparent;margin-bottom:-1px;min-height:44px;display:inline-flex;align-items:center}
+.tabs a[aria-current=page]{color:var(--ink);border-bottom-color:var(--fall)}
+.tabs a:hover{color:var(--ink)}
+.tabs a:focus-visible{outline:2px solid var(--rise);outline-offset:-2px}
+.tabs .upd{margin-left:auto;align-self:center;font-size:13px;color:var(--mute)}
+[hidden]{display:none!important}
+.golink{display:block;width:100%;text-align:left;border:1px solid var(--rule);border-left:3px solid var(--fall);background:var(--panel);color:var(--ink);border-radius:6px;padding:10px 12px;margin:10px 0 4px;cursor:pointer;font:inherit;min-height:44px}
+.golink b{font-family:"Barlow Semi Condensed",sans-serif;font-size:17px}
+.golink span{display:block;font-size:14px;color:var(--mute)}
+.golink:hover{border-color:var(--ink)}
+.rgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 36px;padding:16px 0;border-bottom:1px solid var(--rule)}
+.rc h3{font-size:17px;margin:0;display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+.rc h3 .rv{font-size:17px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.rc .rs{font-size:13px;color:var(--mute);margin:0;min-height:1.5em}
+.rc svg.ch{display:block;width:100%;height:170px;overflow:visible;touch-action:pan-y}
+.rc svg.sw2{display:inline;width:22px;height:8px;vertical-align:1px}
+.rc .ln{fill:none;stroke:var(--ink);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.rc .ln.ref{stroke:var(--mute);stroke-width:1.5;stroke-dasharray:4 3}
+.rc .gd{stroke:var(--rule);stroke-width:1}
+.rc .ev{stroke:var(--fall);stroke-width:1;stroke-dasharray:2 3;opacity:.8}
+.rc .evn{font:600 12px "Barlow Semi Condensed",sans-serif;fill:var(--fall)}
+.rc .xh{stroke:var(--ink);stroke-width:1;opacity:.5}
+.rc .dot{fill:var(--ink);stroke:var(--panel);stroke-width:2}
+.rc .lab{font:600 13px Barlow,sans-serif;fill:var(--ink)}
+.rc .lab.ref{fill:var(--mute);font-weight:500}
+.evlist{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14px;color:var(--mute);padding:10px 0;border-bottom:1px solid var(--rule);margin:0;list-style:none}
+.evlist b{color:var(--fall);font-family:"Barlow Semi Condensed",sans-serif}
+.rcols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 36px;padding:8px 0 16px;border-bottom:1px solid var(--rule)}
+.rcols h2{font-size:22px;margin:14px 0 4px}
+.tw{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:6px 8px;border-bottom:1px solid var(--rule);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left;white-space:normal}
+th{font-weight:600;color:var(--mute);font-size:13px}
+td.pos,td.neg{font-weight:600}
+.ebars{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:2px;align-items:end;height:130px;border-bottom:1px solid var(--rule);margin-top:24px}
+.ebars div{position:relative;background:var(--ink);border-radius:4px 4px 0 0;min-height:2px}
+.ebars div.est{background:color-mix(in srgb,var(--ink) 35%,transparent)}
+.ebars div span{position:absolute;bottom:100%;left:0;right:0;text-align:center;font-size:13px;font-weight:600;padding-bottom:2px}
+.ebx{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:2px;font-size:12px;color:var(--mute);text-align:center}
+@media(max-width:980px){.rgrid,.rcols{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:980px){header{grid-template-columns:minmax(0,1fr)}.main{grid-template-columns:minmax(0,1fr)}#map{border-right:0;height:clamp(380px,62vh,620px)}aside{height:auto;max-height:none;border-top:1px solid var(--rule)}}
+@media(max-width:600px){.figs{grid-template-columns:repeat(2,minmax(0,1fr))}.timeline,.shipbar{grid-template-columns:auto minmax(0,1fr)}.timeline .tl-lab,.shipbar .tl-lab{grid-column:1/-1}footer{grid-template-columns:minmax(0,1fr)}.legend{display:none}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav class="tabs" aria-label="Views"><a href="#map" id="t-map" aria-current="page">Shipping map</a><a href="#rates" id="t-rates">UK rates and inflation</a><span class="upd" id="upd"></span></nav>
+<div id="view-map">
+<header>
+  <div>
+    <h1>Visible oil flow through Hormuz has fallen from about 21 mb/d to almost nothing</h1>
+    <p class="dek">Estimated oil volume at 28 shipping chokepoints, from the tonnage of tankers IMF PortWatch sees on AIS, calibrated to EIA flows. Drag the timeline to compare any month since January 2025 with the 2025 average. <span class="if-ships">Dots are sample tankers at each chokepoint, at real PortWatch traffic levels, coloured by estimated cargo. </span>Click a chokepoint or port for detail.</p>
+    <div class="seg" role="group" aria-label="Measure"><button id="m-mbd" aria-pressed="true">Oil volume, mb/d (est.)</button><button id="m-tpd" aria-pressed="false">Tanker transits a day</button></div>
+  </div>
+  <div class="figs" id="figs" aria-live="polite"></div>
+</header>
+<div class="main">
+  <div id="map" role="region" aria-label="World map of shipping chokepoints"><div class="legend" id="legend"></div></div>
+  <aside id="panel" aria-live="polite"><p class="sub">Loading data…</p></aside>
+</div>
+<div class="timeline">
+  <button class="play" id="play" aria-label="Play timeline">▶</button>
+  <div class="tl-body">
+    <div class="tl-bars" id="tlbars" aria-hidden="true"></div>
+    <input type="range" id="month" min="0" max="22" value="22" aria-label="Month">
+    <div class="tl-x" id="tlx"></div>
+  </div>
+  <div class="tl-lab" id="tllab"></div>
+</div>
+<div class="shipbar show" id="shipbar">
+  <label class="shiptog"><input type="checkbox" id="shipson" checked> Ships <span class="sample">Sample</span></label>
+  <div class="tl-body"><input type="range" id="frame" min="0" max="48" value="48" aria-label="Ship position time"><div class="tl-x"><span>24 h ago</span><span>12 h</span><span>Now</span></div></div>
+  <div class="tl-lab" id="framelab"></div>
+</div>
+<footer>
+  <div>
+    <p><b>Transit counts:</b> <a href="https://portwatch.imf.org">IMF PortWatch</a> Daily Chokepoints Data, AIS-based, pulled <span id="pulled">7 Dec 2026</span>. Counts only ships broadcasting AIS, so dark transits are missed.</p>
+    <p><b>Volume estimate:</b> PortWatch tanker deadweight tonnage (yearly totals by chokepoint, spread over months by transit counts) × 7.33 bbl/t, scaled to EIA 1H 2025 flows.</p>
+    <p><b>Oil and LNG flows:</b> <a href="https://www.eia.gov/international/content/analysis/special_topics/World_Oil_Transit_Chokepoints">US EIA, World Oil Transit Chokepoints</a> (updated 3 Mar 2026). <b>Hormuz context:</b> <a href="https://www.lloydslistintelligence.com/resources/blog/strait-of-hormuz-brief-03-december-2026">Lloyd's List Intelligence Strait of Hormuz brief, 3 Dec 2026</a>; <a href="https://www.ogj.com/pipelines-transportation/lng/news/55406923/qatarenergy-nfe-lng-train-1-to-start-1h-2027-ras-laffan-repairs-to-take-3-years">Oil &amp; Gas Journal, 22 Sep 2026</a>; <a href="https://www.aljazeera.com/economy/2026/3/27/saudi-uae-iraq-can-three-pipelines-help-oil-escape-strait-of-hormuz">Al Jazeera, 27 Mar 2026</a>.</p>
+  </div>
+  <div>
+    <p class="if-ships"><b>Ship positions in the Gulf are synthetic sample data</b>, generated in the same SQLite shape as the project's Open Waters AIS logger so the live feed can drop in. The live version will credit: Data: AISHub contributors.</p>
+    <p><b>Basemap:</b> <a href="https://www.naturalearthdata.com">Natural Earth</a> (public domain).</p>
+  </div>
+</footer>
+</div>
+<section id="view-rates" hidden aria-label="UK rates and inflation">
+<header>
+  <div>
+    <h1 id="r-h1">Since Hormuz closed, UK markets have gone from pricing rate cuts to pricing hikes</h1>
+    <p class="dek">How the shipping shock reaches UK interest rates and inflation: fewer tankers, dearer oil and gas, higher expected inflation, and a Bank of England the market now expects to tighten. Hover or tap a chart to read every series on the same day. Numbered lines mark the events in the list below.</p>
+  </div>
+  <div class="figs" id="rfigs"></div>
+</header>
+<div class="rgrid" id="rgrid"></div>
+<ol class="evlist" id="evlist"></ol>
+<div class="rcols">
+  <div><h2>What the market prices</h2><p class="sub">2-year rate minus the policy rate. Positive means the market expects hikes. Each 25bp is about one move, averaged over two years, so read it as a rough count.</p><div class="tw" id="rprice"></div></div>
+  <div><h2>20 trading days after each event</h2><p class="sub">Change from the close before the event. Physical events come from the PortWatch transit count; the September and November moves had no change in visible transits.</p><div class="tw" id="revents"></div><p class="sub" id="rbeta" style="margin-top:10px"></p></div>
+</div>
+<div class="rcols">
+  <div><h2>Household energy's share of UK CPI inflation</h2><p class="sub" id="rensub"></p><div class="ebars" id="ebars"></div><div class="ebx" id="ebx"></div></div>
+  <div><h2>How this is built</h2><div class="method" style="margin-top:4px;border:0;padding:0" id="rmethod"></div></div>
+</div>
+<footer>
+  <div><p><b>Rates:</b> <a href="https://www.bankofengland.co.uk/statistics/yield-curves">Bank of England yield curves</a> (2-year OIS, gilts, 5-year implied inflation) and <a href="https://www.bankofengland.co.uk/boeapps/database/">Bank of England database</a> (Bank Rate, 5-year gilt). German 2-year yield: Deutsche Bundesbank. ECB deposit rate: ECB decisions.</p>
+  <p><b>Energy prices:</b> Brent, FRED (DCOILBRENTEU). Gas: TTF front-month estimated daily from <a href="https://aegis.acer.europa.eu/terminal/">ACER</a>'s LNG price assessment (EU LNG price minus its spread to TTF). Source: ACER.</p></div>
+  <div><p><b>Shipping:</b> IMF PortWatch daily Hormuz tanker transits, 7-day average. <b>Household energy:</b> Ofgem price cap (pre-July-2026 consumption basis), weighted by ONS CPI weight 04.5 (3.2% in 2026).</p><p>Analysis and estimates are the author's own, not the data providers'.</p></div>
+</footer>
+</section>
+</div>
+<script src="lib/leaflet.js"></script>
+<script>
+{
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const NAV = {0:'Under way using engine',1:'At anchor',5:'Moored'};
+const PORTS = [
+ {n:'Ras Tanura',c:'Saudi Arabia',la:26.64,lo:50.16,k:'Crude export',t:"Saudi Aramco's main crude export terminal and a refinery. Inside Hormuz, so its exports depend on the strait or on the East-West pipeline to Yanbu."},
+ {n:'Ras Laffan',c:'Qatar',la:25.92,lo:51.55,k:'LNG export',t:"Qatar's LNG export hub, 77 million tonnes a year of capacity. Two LNG trains, about 17% of capacity, were damaged in the 2026 war; QatarEnergy expects repairs to take about three years (OGJ, Sep 2026). Has no route that avoids Hormuz."},
+ {n:'Kharg Island',c:'Iran',la:29.23,lo:50.32,k:'Crude export',t:"Iran's main crude export terminal, inside the Gulf."},
+ {n:'Basra Oil Terminal',c:'Iraq',la:29.68,lo:48.81,k:'Crude export',t:"Offshore terminal for Iraq's southern crude exports. Southern fields have no pipeline link to the Kirkuk-Ceyhan line, so a Hormuz closure strands them (Al Jazeera, Mar 2026)."},
+ {n:'Mina al-Ahmadi',c:'Kuwait',la:29.07,lo:48.15,k:'Crude and products',t:"Kuwait's main oil export port and refinery complex, inside the Gulf."},
+ {n:'Das Island',c:'UAE',la:25.15,lo:52.87,k:'LNG and crude',t:'ADNOC offshore island with LNG and crude export facilities, inside the Gulf.'},
+ {n:'Jebel Ali',c:'UAE',la:25.01,lo:55.06,k:'Container and products',t:"Dubai's port, the largest container port in the Middle East, inside Hormuz."},
+ {n:'Fujairah',c:'UAE',la:25.17,lo:56.36,k:'Bypass terminal, bunkering',t:'Outside Hormuz. End of the Habshan-Fujairah pipeline (about 1.5 mb/d), which lets UAE crude skip the strait. Fujairah exports averaged 1.62 mb/d in March 2026; tankers off Fujairah have been attacked during the war.'},
+ {n:'Jask',c:'Iran',la:25.64,lo:57.77,k:'Bypass terminal',t:"End of Iran's Goreh-Jask pipeline, outside Hormuz. EIA puts its effective capacity at about 0.3 mb/d."},
+ {n:'Mina al-Fahal',c:'Oman',la:23.63,lo:58.52,k:'Crude export',t:"Oman's crude export terminal, outside Hormuz."},
+ {n:'Yanbu',c:'Saudi Arabia',la:24.09,lo:38.06,k:'Bypass terminal',t:'Red Sea end of the East-West pipeline from Abqaiq, up to 7 mb/d. Flows rose from 0.77 mb/d in Jan-Feb 2026 to 2.9 mb/d by 24 March. Cargoes still pass Bab el-Mandeb or Suez.'},
+ {n:'Ain Sukhna',c:'Egypt',la:29.6,lo:32.35,k:'SUMED pipeline',t:'Red Sea start of the SUMED pipeline to Sidi Kerir on the Mediterranean, 2.5 mb/d capacity (EIA). The alternative to Suez for laden VLCCs.'},
+ {n:'Singapore',c:'Singapore',la:1.26,lo:103.84,k:'Bunkering, refining, storage',t:'The largest bunkering port in the world, at the southern end of the Malacca Strait.'},
+ {n:'Ningbo-Zhoushan',c:'China',la:29.93,lo:122.06,k:'Crude import',t:'A major Chinese crude import and storage hub, a key destination for Gulf crude.'},
+ {n:'Ulsan',c:'South Korea',la:35.5,lo:129.38,k:'Crude import, refining',t:"South Korea's refining centre, a large buyer of Gulf crude."},
+ {n:'Chiba (Tokyo Bay)',c:'Japan',la:35.58,lo:140.08,k:'Crude and LNG import',t:'Refineries and LNG import terminals on Tokyo Bay.'},
+ {n:'Sikka (Jamnagar)',c:'India',la:22.43,lo:69.82,k:'Crude import, refining',t:"Serves Reliance's Jamnagar complex, the largest refining site in the world."},
+ {n:'Rotterdam',c:'Netherlands',la:51.95,lo:4.05,k:'Crude and products hub',t:"Europe's largest port and main oil trading hub."},
+ {n:'Primorsk',c:'Russia',la:60.35,lo:28.67,k:'Crude export',t:"Russia's main Baltic crude port. Its cargoes leave through the Danish Straits."},
+ {n:'Novorossiysk',c:'Russia',la:44.72,lo:37.78,k:'Crude export',t:'Black Sea crude port, with the CPC terminal nearby. Cargoes pass the Bosporus.'},
+ {n:'Ceyhan',c:'Turkiye',la:36.88,lo:35.93,k:'Pipeline terminal',t:'Mediterranean end of the Baku-Tbilisi-Ceyhan and Kirkuk-Ceyhan pipelines.'},
+ {n:'Corpus Christi',c:'United States',la:27.81,lo:-97.4,k:'Crude and LNG export',t:'The largest US crude export port, also home to an LNG export terminal.'},
+ {n:'Sabine Pass',c:'United States',la:29.73,lo:-93.87,k:'LNG export',t:"Cheniere's LNG export terminal on the Gulf of Mexico coast."},
+];
+const REGIONS = [['Persian Gulf',27.4,51.2],['Gulf of Oman',24.6,58.6],['Musandam',26.1,56.25],['Red Sea',20.5,38.6],['Arabian Sea',17,63],['Mediterranean',35,18],['Black Sea',43.2,34.5],['South China Sea',13,114],['Bay of Bengal',14,88]];
+
+let metric = 'mbd';
+let D = {}, mo = 22, frame = 48, selected = null, timer = null, shipsOn = true, COL = {};
+const map = window.trackerMap = L.map('map', {zoomSnap: .5, minZoom: 2, maxZoom: 11, worldCopyJump: true, attributionControl: true}).setView([22, 45], 2.5);
+map.attributionControl.setPrefix('Leaflet');
+const probe = document.createElement('i'); probe.style.display = 'none'; document.body.appendChild(probe);
+const css = n => { probe.style.color = `var(${n})`; return getComputedStyle(probe).color; };
+const canvas = L.canvas({padding: .3});
+const pct = (v, b) => b > 0 ? Math.round(100 * (v / b - 1)) : 0;
+const fmtPct = p => (p > 0 ? '+' : p < 0 ? '−' : '±') + Math.abs(p) + '%';
+const colFor = p => p <= -15 ? css('--fall') : p >= 15 ? css('--rise') : css('--flat');
+const val = (c, i) => metric === 'mbd' ? c.mbd[i] : c.tpd[i];
+const base = c => metric === 'mbd' ? c.mbd2025 : c.base2025;
+const unit = () => metric === 'mbd' ? 'mb/d' : '/day';
+const fmtV = v => metric === 'mbd' ? (v < 1 ? v.toFixed(2) : v.toFixed(1)) : v.toFixed(v < 10 ? 1 : 0);
+const monLabel = i => { const [y, m] = D.cp.months[i].split('-'); return MON[+m - 1] + ' ' + y; };
+
+let termLayer = L.layerGroup();
+let land = [], cpLayer = L.layerGroup().addTo(map), portLayer = L.layerGroup().addTo(map), shipLayer = L.layerGroup(), regionLayer = L.layerGroup().addTo(map);
+const cpMarks = {}, portMarks = [], shipMarks = [];
+
+function styleLand() { land.forEach((l, i) => l.setStyle({color: css('--border'), weight: i ? 0 : .6, fillColor: css('--land'), fillOpacity: 1})); }
+
+function drawCps() {
+  D.cp.chokepoints.forEach(c => {
+    const v = val(c, mo), b = base(c), p = pct(v, b), m = cpMarks[c.id], sc = metric === 'mbd' ? 4.2 : 1.7;
+    const r = 3 + Math.sqrt(Math.max(v, b * .02)) * sc;
+    m.ring.setRadius(3 + Math.sqrt(b) * sc);
+    m.dot.setRadius(r).setStyle({fillColor: colFor(p), color: selected?.type === 'cp' && selected.id === c.id ? css('--ink') : css('--sea'), weight: selected?.type === 'cp' && selected.id === c.id ? 2.5 : 1});
+    m.dot.setTooltipContent(`${esc(c.name)} ${fmtV(v)} ${unit()}`);
+  });
+}
+
+function figs() {
+  const pick = [6, 4, 1, 7];
+  $('#figs').innerHTML = pick.map(id => {
+    const c = D.cp.chokepoints.find(x => x.id === id), v = val(c, mo), p = pct(v, base(c));
+    return `<button class="fig-c" data-cp="${id}"><div class="fig-l">${esc(c.name.replace('Strait of ', ''))}</div><div class="fig-n">${fmtV(v)}<small> ${unit()}</small></div><div class="fig-d" style="color:${colFor(p)}">${fmtPct(p)} vs 2025</div></button>`;
+  }).join('');
+}
+
+function timelineBars() {
+  const c = D.cp.chokepoints.find(x => x.id === (selected?.type === 'cp' ? selected.id : 6));
+  const sr = metric === 'mbd' ? c.mbd : c.tpd, mx = Math.max(...sr, base(c));
+  $('#tlbars').innerHTML = sr.map((v, i) => `<span class="${i === mo ? 'on' : ''}" style="height:${Math.max(3, 100 * v / mx)}%" title="${esc(c.name)} ${esc(monLabel(i))}: ${fmtV(v)} ${unit()}"></span>`).join('');
+  $('#tlx').innerHTML = `<span>${esc(monLabel(0))}</span><span>${esc(c.name)}, ${metric === 'mbd' ? 'est. oil mb/d' : 'tanker transits a day'}</span><span>${esc(monLabel(D.cp.months.length - 1))}</span>`;
+  const partial = mo === D.cp.months.length - 1 ? `1-${D.cp.partial_last} ${monLabel(mo).slice(0, 3)}, latest` : 'monthly average';
+  $('#tllab').innerHTML = `${esc(monLabel(mo))}<small>${partial}</small>`;
+}
+
+function regionTable() {
+  const ids = [6, 5, 4, 1, 3, 8, 9, 7, 2, 11, 12, 14, 10, 15], cs = ids.map(id => D.cp.chokepoints.find(c => c.id === id)), t = {};
+  D.ships.vessels.forEach((v, i) => {
+    const p = D.ships.tracks[i][frame], e = v.est; if (!p || e.laden !== 'laden') return;
+    let best = null, bd = 1e9;
+    cs.forEach(c => { const d = Math.hypot(c.lat - p[0], (c.lon - p[1]) * Math.cos(p[0] * Math.PI / 180)); if (d < bd) { bd = d; best = c; } });
+    const r = t[best.name] ??= {oil: 0, lng: 0, n: 0}; r.n++;
+    if (e.unit === 'bbl') r.oil += e.vol; else if (e.commodity === 'LNG') r.lng += e.vol;
+  });
+  const rows = Object.entries(t).sort((a, b) => b[1].oil - a[1].oil);
+  return `<h3>Laden cargo at sea now, by chokepoint <span class="sample">Sample</span></h3><div class="vol"><span class="h">Nearest to</span><span class="h n">Oil, m bbl</span><span class="h n">LNG, k m³</span>
+  ${rows.map(([k, r]) => `<span>${esc(k.replace('Strait of ', '').replace(' Strait', ''))}</span><span class="n">${(r.oil / 1e6).toFixed(1)}</span><span class="n">${Math.round(r.lng / 1000)}</span>`).join('')}</div>
+  <p class="sub" style="margin-top:6px">From each ship's estimate at the time on the ship bar. Ships are invented; the method is the one live data will use.</p>`;
+}
+function overview() {
+  const list = D.cp.chokepoints.map(c => ({c, v: val(c, mo), p: pct(val(c, mo), base(c))})).sort((a, b) => a.p - b.p);
+  const rowsFor = arr => arr.map(({c, v, p}) => {
+    const w = Math.min(50, Math.abs(p) / 2);
+    return `<button class="row" data-cp="${c.id}"><span class="nm">${esc(c.name)}</span><span class="track"><b></b><i style="background:${colFor(p)};${p < 0 ? `right:50%` : `left:50%`};width:${w}%"></i></span><span class="v" style="color:${colFor(p)}">${fmtPct(p)}</span></button>`;
+  }).join('');
+  $('#panel').innerHTML = `<h2>${metric === 'mbd' ? 'Change in oil volume' : 'Change in tanker transits'}</h2><p class="sub">${esc(monLabel(mo))} vs 2025 average, all 28 PortWatch chokepoints. Bars cap at ±100%.</p>
+  <div class="chips"><button data-zoom="gulf">Gulf and Hormuz</button><button data-zoom="red">Red Sea and Suez</button><button data-zoom="asia">Malacca to Taiwan</button><button data-zoom="eu">Europe</button><button data-zoom="am">Panama and Caribbean</button><button data-zoom="world">World</button></div>
+  <button class="golink" data-go="rates"><b>What this means for UK rates and inflation →</b><span>From tanker counts to oil and gas prices, gilt yields and Bank of England pricing</span></button>
+  <div class="rank">${rowsFor(list)}</div>
+  ${D.ships ? regionTable() : ''}
+  <div class="method"><p><b>How volume is estimated.</b> PortWatch reports the deadweight tonnage of every tanker it sees cross each chokepoint. Tonnes a day × 7.33 barrels a tonne, scaled so 2025 matches EIA's 1H 2025 oil flow.</p>
+  <p>The scale factor comes out between 0.89 and 1.27 at all seven chokepoints EIA covers, so the tonnage tracks real flows well. Elsewhere the median (${D.cp.fit_median}) is used and the figure is marked uncalibrated; at Dover, Taiwan or Korea much of it is products and chemicals, not crude.</p>
+  <p>It counts ships broadcasting AIS only, and does not split laden from empty: that comes from draught in the ship layer, Phase 2.</p></div>`;
+}
+
+function spark(c) {
+  const sr = metric === 'mbd' ? c.mbd : c.tpd, mx = Math.max(...sr, base(c));
+  return `<div class="bars">${sr.map((v, i) => `<span class="${i === mo ? 'on' : ''}" style="height:${Math.max(1, 100 * v / mx)}%" title="${esc(monLabel(i))}: ${fmtV(v)} ${unit()}"></span>`).join('')}</div><div class="bars-x"><span>Jan 2025</span><span>Jan 2026</span><span>Nov 2026</span></div>`;
+}
+
+const BOE_PER_BCF = 0.178;   // 1 Bcf of gas ~ 1.037m MMBtu / 5.8 MMBtu per barrel of oil equivalent
+// Alternative routes. cap/now in mb/d; pre = flow before the 2026 war where it matters; sea routes take live estimates from cp.
+const ROUTES = {
+ 6: {rows: [
+   {n: 'Saudi East-West pipeline to Yanbu', cap: 7.0, now: 5.8, pre: 0.77, when: '6 Oct 2026', src: 'Saudi energy minister via Al Jazeera; pre-war Jan-Feb average'},
+   {n: 'UAE Habshan-Fujairah (ADCOP)', cap: 1.8, now: 1.62, pre: 1.17, when: 'Mar 2026 Fujairah exports', src: 'Argus Oct 2026 (capacity), Al Jazeera Mar 2026 (flows); second 1.5 mb/d line due 2027'},
+   {n: 'Iran Goreh-Jask', cap: 0.3, now: 0.065, pre: 0, when: 'Mar 2026', src: 'EIA effective capacity; S&P Global (CAS) exports'},
+   {n: 'Iraq Kirkuk-Ceyhan', cap: 0.5, now: 0.12, pre: 0.2, when: '17 Nov 2026', src: 'The National; 0.5 mb/d is the near-term target. Basra fields have no link to it'},
+  ], lng: 'No route around Hormuz for Qatari or UAE LNG: all of it is lost while the strait is shut.',
+  note: 'Cargoes from Yanbu still have to pass Bab el-Mandeb or Suez.'},
+ 1: {rows: [{n: 'SUMED pipeline (Ain Sukhna to Sidi Kerir)', cap: 2.5, now: 2.14, when: 'Aug 2026 Sidi Kerir loadings', src: 'EIA capacity; Kpler via Ahram Online'}], sea: [{n: 'Cape of Good Hope', cp: 7, extra: 'about 10 to 14 more sailing days Asia to Europe'}],
+  note: 'EIA counts SUMED inside the Suez figure, so if the canal shut only the pipeline part would carry on.'},
+ 4: {rows: [], sea: [{n: 'Cape of Good Hope', cp: 7, extra: 'about 10 to 14 more sailing days Asia to Europe'}],
+  note: "No pipeline bypass: Saudi crude piped to Yanbu sits north of the strait and heads for Suez instead. Oil isn't lost, it arrives later and ties up more tankers."},
+ 5: {rows: [], sea: [{n: 'Lombok Strait', cp: 15, extra: 'about 1 to 3 more sailing days'}, {n: 'Sunda Strait', cp: 19, extra: 'shallow, not used by laden VLCCs'}],
+  note: 'A small Myanmar-China crude pipeline also bypasses it. Sea detours exist, so a Malacca disruption is a delay and freight-cost shock more than a loss.'},
+ 3: {rows: [{n: 'Baku-Tbilisi-Ceyhan', cap: 1.2, now: null, when: '', src: 'bp; carries Caspian crude to the Mediterranean'}, {n: 'Kirkuk-Ceyhan', cap: 0.5, now: 0.12, when: '17 Nov 2026', src: 'The National'}],
+  note: "These pipelines carry Caspian and Iraqi oil; neither can take Russian or Kazakh Black Sea cargoes, which have no bypass."},
+ 10: {rows: [{n: 'Kiel Canal', cap: 0.2, now: null, when: '', src: 'EIA; small product tankers only'}], note: "Russia's Baltic exports have no other outlet."},
+ 2: {rows: [{n: 'Trans-Panama Pipeline', cap: 0.86, now: null, when: '', src: 'EIA'}], sea: [{n: 'Magellan Strait / Cape Horn', cp: 21, extra: 'about 8,000 more miles'}]},
+ 7: {rows: [], note: 'This is itself the detour for Suez, Bab el-Mandeb and Panama traffic.'},
+};
+function routesHtml(c) {
+  const R = ROUTES[c.id]; if (!R) return '';
+  const f = v => v == null ? '–' : v < 1 ? v.toFixed(2) : v.toFixed(1);
+  let h = `<h3>Alternative routes</h3>`;
+  if (R.rows.length) h += `<div class="vol" style="grid-template-columns:minmax(0,1fr) 3.6em 3.6em"><span class="h">Pipeline</span><span class="h n">Capacity</span><span class="h n">Latest</span>
+    ${R.rows.map(r => `<span title="${esc(r.src)}">${esc(r.n)}${r.when ? `<br><small style="color:var(--mute)">${esc(r.when)}</small>` : ''}</span><span class="n">${f(r.cap)}</span><span class="n">${f(r.now)}</span>`).join('')}</div><p class="sub" style="margin-top:4px">mb/d. Hover a route for its source.</p>`;
+  (R.sea || []).forEach(sr => { const x = D.cp.chokepoints.find(k => k.id === sr.cp); h += `<p class="sub" style="margin:6px 0 0"><b>${esc(sr.n)}</b>: sea route, no fixed capacity, ${esc(sr.extra)}. Carrying about ${f(x.mbd[mo])} mb/d in ${esc(monLabel(mo))}${x.calibrated ? '' : ' (uncalibrated)'}, vs ${f(x.mbd2025)} in 2025.</p>`; });
+  if (c.id === 6 && mo < 14) h += `<p class="sub" style="margin-top:6px">Pipelines carried their normal load before the war. Move the timeline to March 2026 or later to see the supply gap.</p>`;
+  else if (c.id === 6) {
+    const e = c.eia, inc = R.rows.reduce((a, r) => a + Math.max(0, (r.now ?? 0) - (r.pre ?? 0)), 0), incMax = R.rows.reduce((a, r) => a + Math.max(0, r.cap - (r.pre ?? 0)), 0);
+    const boe = e.lng1h25 * BOE_PER_BCF, seen = c.mbd[mo], dark = 4.8;
+    const gapHi = e.oil1h25 - inc - seen, gapLo = e.oil1h25 - inc - dark;
+    h += `<h3>The supply gap</h3><div class="big">${gapLo.toFixed(0)} to ${gapHi.toFixed(0)} mb/d of oil</div>
+    <dl><dt>Normal flow</dt><dd>${e.oil1h25} mb/d (EIA, 1H 2025)</dd><dt>Extra by pipeline</dt><dd>−${inc.toFixed(1)} mb/d (latest minus pre-war; up to ${incMax.toFixed(1)} at full capacity)</dd>
+    <dt>Still through the strait</dt><dd>−${f(seen)} on AIS, up to −${dark} with dark transits</dd><dt>Plus LNG</dt><dd>${boe.toFixed(1)} mboe/d with no bypass</dd></dl>
+    <p class="sub" style="margin-top:6px">Total gap about ${(gapLo + boe).toFixed(0)} to ${(gapHi + boe).toFixed(0)} mboe/d. Even with every pipeline at full capacity, at least ${(e.oil1h25 - incMax - dark).toFixed(0)} mb/d of oil would still be missing. ${esc(R.lng)} ${esc(R.note)}</p>`;
+  } else if (R.note) h += `<p class="sub" style="margin-top:6px">${esc(R.note)}</p>`;
+  return h;
+}
+function cpPanel(c) {
+  const e = c.eia, pv = pct(c.mbd[mo], c.mbd2025), pt = pct(c.tpd[mo], c.base2025);
+  let h = `<button class="back" data-back>← All chokepoints</button><h2>${esc(c.name)}</h2>
+  <p class="sub">${esc(monLabel(mo))}: <b style="color:${colFor(pv)}">about ${c.mbd[mo] < 1 ? c.mbd[mo].toFixed(2) : c.mbd[mo].toFixed(1)} mb/d of oil${c.calibrated ? '' : ' (uncalibrated)'}</b>, ${fmtPct(pv)} vs ${c.mbd2025} in 2025. <b style="color:${colFor(pt)}">${c.tpd[mo]} tanker transits a day</b>, ${fmtPct(pt)} vs ${c.base2025}.</p>${spark(c)}
+  <dl style="margin-top:10px"><dt>Average tanker</dt><dd>${(c.dwt_per_transit[0] / 1000).toFixed(0)}k dwt in 2025, ${(c.dwt_per_transit[1] / 1000).toFixed(0)}k in 2026</dd><dt>Scale factor</dt><dd>${c.calibrated ? c.fit + ', fitted to EIA' : D.cp.fit_median + ', median of fitted chokepoints'}</dd></dl>`;
+  if (e) {
+    const boe = e.lng1h25 ? e.lng1h25 * BOE_PER_BCF : 0;
+    h += `<h3>What normally passes (EIA)</h3><dl><dt>Oil, 2024</dt><dd>${e.oil2024} mb/d</dd><dt>Oil, 1H 2025</dt><dd>${e.oil1h25} mb/d</dd>${e.lng1h25 != null ? `<dt>LNG, 1H 2025</dt><dd>${e.lng1h25} Bcf/d, about ${boe.toFixed(1)} mboe/d</dd><dt>Oil + LNG</dt><dd><b>${(e.oil1h25 + boe).toFixed(1)} mboe/d</b></dd>` : ''}</dl>`;
+  }
+  h += routesHtml(c);
+  if (c.id === 6) {
+    const L = D.cp.months.length - 1;
+    h += `<h3>Daily tanker transits, ${esc(monLabel(0))} to ${D.cp.partial_last} ${esc(monLabel(L))}</h3><div class="fig"><svg id="hzd" role="img" aria-label="Daily Hormuz tanker transits"></svg></div>
+    <p class="note">PortWatch sees ${c.tpd[L]} tanker transits a day in ${esc(monLabel(L))}, about ${c.mbd[L] < 1 ? c.mbd[L].toFixed(2) : c.mbd[L].toFixed(1)} mb/d. Lloyd's List Intelligence counted 75 tanker and gas carrier transits by non-Iranian-linked ships in the week of 16-22 November, about 11 a day. At 2025's average tanker size the same method would put that near 5 mb/d, so in late 2026 most of what still moved seemed to cross with AIS switched off.</p>
+    <p class="sub">Hormuz carried about 20% of world oil consumption in 1H 2025 (EIA).</p>
+    <button class="golink" data-go="rates"><b>What this means for UK rates and inflation →</b><span>From tanker counts to oil and gas prices, gilt yields and Bank of England pricing</span></button>
+    ${D.ships ? `<button class="btn" data-ships>Show Gulf ships and cargo <span class="tag" style="background:none;color:inherit;padding:0">(sample data)</span></button>` : ''}`;
+  } else if (!c.major) h += `<p class="sub">Secondary chokepoint in PortWatch; EIA does not publish oil flows for it.</p>`;
+  $('#panel').innerHTML = h;
+  if (c.id === 6) hormuzDaily();
+}
+
+function hormuzDaily() {
+  const s = $('#hzd'); if (!s) return;
+  const vals = D.cp.hormuz_daily.values, t0 = Date.UTC(2025, 0, 1);
+  const draw = () => {
+    const W = s.clientWidth, H = s.clientHeight, ml = 26, mb = 18, mt = 8, mx = 80;
+    const x = i => ml + (W - ml - 4) * i / (vals.length - 1), y = v => mt + (H - mt - mb) * (1 - v / mx);
+    const bw = Math.max(1, (W - ml) / vals.length);
+    const war = Math.round((Date.UTC(2026, 1, 28) - t0) / 864e5);
+    let g = [0, 40, 80].map(v => `<line x1="${ml}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="var(--rule)"/><text x="${ml - 4}" y="${y(v) + 4}" text-anchor="end">${v}</text>`).join('');
+    g += `<path fill="var(--flat)" d="${vals.map((v, i) => `M${x(i).toFixed(1)} ${y(0)}V${y(v).toFixed(1)}h${bw.toFixed(1)}V${y(0)}z`).join('')}"/>`;
+    g += `<path fill="var(--fall)" d="${vals.map((v, i) => i >= war ? `M${x(i).toFixed(1)} ${y(0)}V${(y(v) - 1).toFixed(1)}h${bw.toFixed(1)}V${y(0)}z` : '').join('')}"/>`;
+    g += `<line x1="${x(war)}" x2="${x(war)}" y1="${mt}" y2="${y(0)}" stroke="var(--fall)" stroke-dasharray="3 3"/><text x="${x(war) - 5}" y="${mt + 12}" text-anchor="end">War starts 28 Feb 2026</text>`;
+    g += `<text x="${ml}" y="${H - 3}">Jan 2025</text><text x="${x(365)}" y="${H - 3}" text-anchor="middle">Jan 2026</text><text x="${W}" y="${H - 3}" text-anchor="end">Nov</text>`;
+    s.innerHTML = g;
+  };
+  const ro = new ResizeObserver(draw); ro.observe(s);
+}
+
+function portPanel(p) {
+  const near = D.cp.chokepoints.map(c => ({c, d: Math.hypot(c.lat - p.la, (c.lon - p.lo) * Math.cos(p.la * Math.PI / 180))})).sort((a, b) => a.d - b.d)[0];
+  $('#panel').innerHTML = `<button class="back" data-back>← All chokepoints</button><h2>${esc(p.n)}</h2><p class="sub">${esc(p.c)} · ${esc(p.k)}</p><p>${esc(p.t)}</p>
+  <dl><dt>Position</dt><dd>${p.la.toFixed(2)}°, ${p.lo.toFixed(2)}°</dd><dt>Nearest chokepoint</dt><dd><a href="#" data-cp="${near.c.id}">${esc(near.c.name)}</a></dd></dl>`;
+}
+
+function shipPanel(i) {
+  const v = D.ships.vessels[i], pt = D.ships.tracks[i][frame];
+  const cls = v.length >= 320 ? 'VLCC or Q-Max size' : v.length >= 265 ? 'Suezmax or large LNG size' : v.length >= 220 ? 'Aframax or VLGC size' : 'MR or smaller';
+  const e = v.est || {};
+  const volTxt = e.vol ? (e.unit === 'bbl' ? `${(e.vol / 1e6).toFixed(2)} million bbl` : `${Math.round(e.vol / 1000)}k m³${e.bcf ? ` (${e.bcf} bcf of gas)` : ''}`) : (e.laden === 'unsure' ? 'not estimated' : 'none (in ballast)');
+  $('#panel').innerHTML = `<button class="back" data-back>← Overview</button><span class="sample">Sample ship</span><h2>${esc(v.name || 'Unknown')}</h2><p class="sub">AIS type ${esc(v.type)} · ${esc(e.cls || cls)}</p>
+  <h3>Cargo estimate</h3><div class="big">${esc(volTxt)}</div>
+  <dl><dt>State</dt><dd>${esc({laden: 'Laden', ballast: 'In ballast (empty)', unsure: 'Unsure'}[e.laden] || '')}</dd><dt>Commodity</dt><dd>${esc(e.commodity || '')}</dd>
+  <dt>Last loading</dt><dd>${e.terminal ? esc(e.terminal) + (e.loaded_at ? ', ' + esc(e.loaded_at.slice(5, 16).replace('T', ' ')) + ' UTC' : '') : 'not seen at a terminal in the log'}</dd>${e.dest_terminal ? `<dt>Bound for</dt><dd>${esc(e.dest_terminal)}</dd>` : ''}</dl>
+  <ul class="basis">${(e.basis || []).map(b => `<li>${esc(b)}</li>`).join('')}</ul>
+  <h3>AIS data</h3>
+  <dl><dt>MMSI</dt><dd>${esc(v.mmsi)}</dd><dt>IMO</dt><dd>${esc(v.imo || 'not sent')}</dd><dt>Length</dt><dd>${esc(v.length)} m</dd><dt>Draught</dt><dd>${esc(v.draught ?? 'not sent')} m</dd>
+  <dt>Destination</dt><dd>${esc(v.dest || 'not sent')}</dd><dt>ETA</dt><dd>${esc(v.eta || 'not sent')}</dd>
+  ${pt ? `<dt>Status</dt><dd>${esc(NAV[pt[4]] || 'Status ' + pt[4])}</dd><dt>Speed</dt><dd>${esc(pt[2])} kn</dd><dt>Last fix</dt><dd>${pt[5]} min before this frame</dd>` : '<dt>Status</dt><dd>No signal at this time</dd>'}</dl>
+  <p class="note">Invented vessel. The estimate uses only what AIS broadcasts, the same way it will on live data.</p>`;
+}
+
+const KIND = k => 'k-' + String(k || 'crude').replace(/ /g, '-');
+function gulfTotals() {
+  const g = D.ships.gulf_gate_lon, t = {}, n = {laden: 0, ballast: 0, unsure: 0, dark: 0};
+  D.ships.vessels.forEach((v, i) => {
+    const p = D.ships.tracks[i][frame], e = v.est;
+    if (!inGulfBox(v, i)) return;
+    if (!p) { n.dark++; return; }
+    n[e.laden]++;
+    if (e.laden !== 'laden') return;
+    if (!(p[0] > 21.5 && p[0] < 30.5 && p[1] > 47.5 && p[1] < 62)) return;
+    const inG = p[1] < g && p[0] > 24, k = e.commodity === 'crude or products' ? 'crude' : e.commodity;
+    t[k] ??= {u: e.unit, in: 0, out: 0, ships: 0}; t[k][inG ? 'in' : 'out'] += e.vol; t[k].ships++;
+  });
+  return {t, n};
+}
+function gulfPanel() {
+  const {t, n} = gulfTotals(), f = (v, u) => u === 'bbl' ? (v / 1e6).toFixed(1) + 'm bbl' : Math.round(v / 1000) + 'k m³';
+  const order = ['crude', 'products', 'LNG', 'LPG'].filter(k => t[k]);
+  const crude = t.crude || {in: 0, out: 0}, lng = t.LNG || {in: 0, out: 0};
+  $('#panel').innerHTML = `<button class="back" data-back>← All chokepoints</button><span class="sample">Sample data</span><h2>Cargo at sea in the Gulf</h2>
+  <p class="sub">Estimated laden cargo on tankers broadcasting AIS at the selected time. Inside means west of Hormuz.</p>
+  <div class="big">${(crude.in / 1e6).toFixed(1)}m bbl of crude inside the Gulf</div>
+  <p class="sub" style="margin:0">${(crude.out / 1e6).toFixed(1)}m bbl outside. ${Math.round(lng.in / 1000)}k m³ of LNG inside (${(lng.in * 600 * 35.3147 / 1e9).toFixed(1)} bcf), ${Math.round(lng.out / 1000)}k m³ outside.</p>
+  <div class="vol"><span class="h">Commodity</span><span class="h n">Inside Gulf</span><span class="h n">Outside</span>
+  ${order.map(k => `<span><i class="sw" style="background:var(--${k === 'products' ? 'prod' : k.toLowerCase()})"></i>${esc(k)}</span><span class="n">${f(t[k].in, t[k].u)}</span><span class="n">${f(t[k].out, t[k].u)}</span>`).join('')}</div>
+  <h3>Ships shown</h3><dl><dt>Laden</dt><dd>${n.laden}</dd><dt>In ballast</dt><dd>${n.ballast}</dd><dt>Unsure</dt><dd>${n.unsure}</dd><dt>No signal now</dt><dd>${n.dark}</dd></dl>
+  <div class="method"><p><b>How it works.</b> Class from length and AIS type. Laden or empty from current draught against that class's typical laden and ballast draughts; close calls are marked unsure. Commodity from the last terminal zone the ship stopped in (dashed circles), else the class's usual trade. Volume is class capacity × 95% fill.</p>
+  <p>Fill = laden, hollow = ballast, dashed = unsure. Crude-or-products Aframaxes are counted as crude here. Phase 3 adds the blockade groups: trapped, queued, heading in, free.</p></div>`;
+}
+function select(sel) {
+  selected = sel;
+  if (!sel) overview();
+  else if (sel.type === 'cp') cpPanel(D.cp.chokepoints.find(c => c.id === sel.id));
+  else if (sel.type === 'port') portPanel(PORTS[sel.id]);
+  else if (sel.type === 'ship') shipPanel(sel.id);
+  else if (sel.type === 'gulf') gulfPanel();
+  portMarks.forEach((m, i) => m.getElement()?.querySelector('.port-i')?.classList.toggle('sel', sel?.type === 'port' && sel.id === i));
+  drawCps(); timelineBars(); drawShips();
+}
+
+function setMonth(i) { mo = i; $('#month').value = i; figs(); drawCps(); timelineBars(); if (!selected) overview(); else if (selected.type === 'cp') cpPanel(D.cp.chokepoints.find(c => c.id === selected.id)); }
+
+function shipIcon(cog, moving) {
+  const path = moving ? 'M0 -7 L4.5 6 L0 3.5 L-4.5 6 Z' : 'M0 -3.5 A3.5 3.5 0 1 1 0 3.5 A3.5 3.5 0 1 1 0 -3.5 Z';
+  return `<svg width="14" height="16" viewBox="-7 -8 14 16" style="transform:rotate(${moving ? cog : 0}deg)"><path d="${path}"/></svg>`;
+}
+const dotLayer = L.layerGroup(), dots = [];
+function colours() { COL = {crude: css('--crude'), products: css('--prod'), 'crude or products': css('--prod'), LNG: css('--lng'), LPG: css('--lpg'), sel: css('--fall')}; }
+function inGulfBox(v, i) { const tr = D.ships.tracks[i]; const p = tr[frame] || tr.find(Boolean); return p && p[0] > 21.5 && p[0] < 30.5 && p[1] > 47.5 && p[1] < 62; }
+function drawShips() {
+  if (!D.ships) return;
+  const near = map.getZoom() >= 5.5;
+  const want = (l, on) => { if (on && !map.hasLayer(l)) l.addTo(map); if (!on && map.hasLayer(l)) map.removeLayer(l); };
+  want(dotLayer, shipsOn && !near); want(shipLayer, shipsOn && near); want(termLayer, shipsOn && near);
+  legend(); $('#shipson').checked = shipsOn;
+  let n = 0;
+  const b = map.getBounds().pad(.25);
+  D.ships.tracks.forEach((tr, i) => {
+    const p = tr[frame], e = D.ships.vessels[i].est || {}, dot = dots[i], m = shipMarks[i];
+    if (!p) { dotLayer.removeLayer(dot); shipLayer.removeLayer(m); return; }
+    n++;
+    const sel = selected?.type === 'ship' && selected.id === i, c = sel ? COL.sel : (COL[e.commodity] || COL.crude);
+    if (!shipsOn) return;
+    if (!near) {
+      dot.setLatLng([p[0], p[1]]).setStyle({color: c, fillColor: c, fillOpacity: e.laden === 'laden' ? .95 : 0, weight: 1.2, opacity: p[5] > 60 ? .4 : .95});
+      if (!dotLayer.hasLayer(dot)) dotLayer.addLayer(dot);
+      return;
+    }
+    if (!b.contains([p[0], p[1]])) { shipLayer.removeLayer(m); return; }
+    m.setLatLng([p[0], p[1]]);
+    m.setIcon(L.divIcon({className: `ship ${KIND(e.commodity)} ${e.laden || ''}` + (sel ? ' sel' : '') + (p[5] > 60 ? ' stale' : ''), html: shipIcon(p[3], p[2] > 1), iconSize: [14, 16], iconAnchor: [7, 8]}));
+    if (!shipLayer.hasLayer(m)) shipLayer.addLayer(m);
+  });
+  const t = new Date(D.ships.frames[frame]);
+  $('#framelab').innerHTML = `${String(t.getUTCHours()).padStart(2, '0')}:${String(t.getUTCMinutes()).padStart(2, '0')} UTC<small>${n} tankers with a signal</small>`;
+}
+const VIEWS = {gulf: [[22.5, 47.5], [30.5, 60.5]], red: [[10, 31], [32, 45]], asia: [[-9, 95], [42, 142]], eu: [[34, -12], [62, 42]], am: [[5, -100], [32, -60]], world: [[-50, -150], [70, 160]]};
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-cp],[data-back],[data-ships],[data-zoom]'); if (!t) return;
+  e.preventDefault();
+  if (t.dataset.cp) { const c = D.cp.chokepoints.find(x => x.id === +t.dataset.cp); select({type: 'cp', id: c.id}); map.flyTo([c.lat, c.lon], Math.max(map.getZoom(), 5), {duration: .8}); }
+  else if (t.hasAttribute('data-back')) select(null);
+  else if (t.hasAttribute('data-ships')) { shipsOn = true; map.flyToBounds([[24, 50], [28.5, 58.5]], {duration: .8}); select({type: 'gulf'}); }
+  else if (t.dataset.zoom) { if (t.dataset.zoom === 'gulf' && D.ships) { shipsOn = true; select({type: 'gulf'}); } map.flyToBounds(VIEWS[t.dataset.zoom], {duration: .8}); }
+});
+$('#month').addEventListener('input', e => setMonth(+e.target.value));
+const setMetric = m => { metric = m; $('#m-mbd').setAttribute('aria-pressed', m === 'mbd'); $('#m-tpd').setAttribute('aria-pressed', m === 'tpd'); legend(); setMonth(mo); };
+$('#m-mbd').addEventListener('click', () => setMetric('mbd'));
+$('#m-tpd').addEventListener('click', () => setMetric('tpd'));
+$('#shipson').addEventListener('change', e => { shipsOn = e.target.checked; drawShips(); });
+$('#frame').addEventListener('input', e => { frame = +e.target.value; drawShips(); if (selected?.type === 'ship') shipPanel(selected.id); if (selected?.type === 'gulf') gulfPanel(); if (!selected) overview(); });
+$('#play').addEventListener('click', () => {
+  if (timer) { clearInterval(timer); timer = null; $('#play').textContent = '▶'; return; }
+  $('#play').textContent = '❚❚';
+  const LAST = D.cp.months.length - 1;
+  if (mo === LAST) setMonth(0);
+  timer = setInterval(() => { if (mo >= LAST) { clearInterval(timer); timer = null; $('#play').textContent = '▶'; return; } setMonth(mo + 1); }, 650);
+});
+map.on('moveend', () => { if (map.getZoom() >= 5.5) drawShips(); });
+map.on('zoomend', () => { drawShips(); const z = map.getZoom(); D.cp?.chokepoints.forEach(c => { const m = cpMarks[c.id]; const show = c.major || z >= 4; m.dot.getTooltip() && (show ? m.dot.openTooltip() : m.dot.closeTooltip()); }); });
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { styleLand(); colours(); drawCps(); drawShips(); });
+new MutationObserver(() => { styleLand(); colours(); drawCps(); drawShips(); }).observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
+
+const legend = () => $('#legend').innerHTML = (shipsOn ? `<b>Sample ships, est. cargo</b><br><i style="background:var(--crude)"></i>crude <i style="background:var(--prod)"></i>products <i style="background:var(--lng)"></i>LNG <i style="background:var(--lpg)"></i>LPG<br>Filled = laden · hollow = ballast<br>` : '') + `<b>${metric === 'mbd' ? 'Oil volume, est. mb/d' : 'Tanker transits a day'}</b><br><i style="background:var(--fall)"></i>down 15% or more vs 2025<br><i style="background:var(--rise)"></i>up 15% or more<br><i style="background:var(--flat)"></i>within 15%<br>Ring = 2025 average · ◆ port`;
+legend();
+
+const get = u => fetch(u).then(r => { if (!r.ok) throw new Error(u + ' ' + r.status); return r.json(); });
+Promise.all([get('data/world.json'), get('data/gulf.json'), get('data/chokepoints.json'), get('data/ships.json').catch(() => null)]).then(([world, gulf, cp, ships]) => {
+  D = {cp, ships};
+  if (!ships) { shipsOn = false; $('#shipbar').remove(); document.querySelectorAll('.if-ships').forEach(e => e.remove()); legend(); }
+  $('#pulled').textContent = new Date(cp.pulled + 'T12:00Z').toLocaleDateString('en-GB', {day: 'numeric', month: 'short', year: 'numeric'}) + `; ${monLabel(cp.months.length - 1)} runs to day ${cp.partial_last}`;
+  mo = cp.months.length - 1; $('#month').max = mo; $('#month').value = mo;
+  land.push(L.geoJSON(world, {renderer: canvas, interactive: false}).addTo(map));
+  const g = L.geoJSON(gulf, {renderer: canvas, interactive: false}); land.push(g);
+  const detail = () => { const z = map.getZoom() >= 5; if (z && !map.hasLayer(g)) g.addTo(map); if (!z && map.hasLayer(g)) map.removeLayer(g); };
+  map.on('zoomend', detail); detail(); styleLand();
+  cpLayer.bringToFront?.();
+  REGIONS.forEach(([n, la, lo]) => L.marker([la, lo], {interactive: false, icon: L.divIcon({className: 'region', html: esc(n), iconSize: null})}).addTo(regionLayer));
+  map.attributionControl.addAttribution('<a href="https://portwatch.imf.org">IMF PortWatch</a> · <a href="https://www.naturalearthdata.com">Natural Earth</a>');
+  cp.chokepoints.forEach(c => {
+    const ring = L.circleMarker([c.lat, c.lon], {renderer: canvas, radius: 5, color: css('--ink'), weight: .8, opacity: .5, fill: false, dashArray: '2 2', interactive: false}).addTo(cpLayer);
+    const dot = L.circleMarker([c.lat, c.lon], {radius: 5, fillOpacity: .6, weight: 1}).addTo(cpLayer)
+      .bindTooltip('', {permanent: true, direction: 'right', offset: [8, 0], className: 'cp-lab'})
+      .on('click', () => { select({type: 'cp', id: c.id}); if (c.id === 6 && D.ships) shipsOn = true; map.flyTo([c.lat, c.lon], Math.max(map.getZoom(), c.id === 6 ? 6 : 5), {duration: .8}); });
+    if (!c.major) dot.closeTooltip();
+    cpMarks[c.id] = {ring, dot};
+  });
+  PORTS.forEach((p, i) => {
+    const m = L.marker([p.la, p.lo], {icon: L.divIcon({className: '', html: '<div class="port-i"></div>', iconSize: [10, 10]}), keyboard: true, title: p.n, alt: p.n})
+      .bindTooltip(esc(p.n), {direction: 'top', offset: [0, -6]}).on('click', () => select({type: 'port', id: i})).addTo(portLayer);
+    portMarks.push(m);
+  });
+  if (ships) {
+  ships.terminals.forEach(t => L.circle([t.lat, t.lon], {radius: t.r_km * 1000, color: css('--mute'), weight: 1, dashArray: '4 4', fill: false}).bindTooltip(`${esc(t.name)}: loads ${esc(t.loads.join(', '))}`).addTo(termLayer));
+  colours();
+  ships.tracks.forEach((tr, i) => { shipMarks.push(L.marker([0, 0], {keyboard: false}).on('click', () => select({type: 'ship', id: i}))); dots.push(L.circleMarker([0, 0], {renderer: canvas, radius: 2.6}).on('click', () => { select({type: 'ship', id: i}); map.flyTo(tr[frame] ? [tr[frame][0], tr[frame][1]] : map.getCenter(), 7, {duration: .8}); })); });
+  $('#frame').max = ships.frames.length - 1; frame = ships.frames.length - 1; $('#frame').value = frame;
+  }
+  figs(); select(null); drawCps(); map.fire('zoomend');
+}).catch(err => { $('#panel').innerHTML = `<h2>Data did not load</h2><p class="sub">${esc(err.message)}</p>`; });
+}
+</script>
+<script>
+{
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const dlab = d => { const [y, m, dd] = d.split('-'); return `${+dd} ${MON[+m - 1]} ${y}`; };
+const NS = 'http://www.w3.org/2000/svg';
+let M = null, drawn = false, hov = null;
+const CHARTS = [
+  {t: 'Hormuz tanker transits a day', s: '7-day average, ships visible on AIS', k: 'tr', f: v => v.toFixed(v < 10 ? 1 : 0)},
+  {t: 'Brent crude', s: 'US dollars a barrel', k: 'brent', f: v => '$' + v.toFixed(1)},
+  {t: 'European gas (TTF, est.)', s: 'euros per MWh, daily from ACER', k: 'ttf', f: v => '€' + v.toFixed(1)},
+  {t: 'UK 2-year OIS vs Bank Rate', s: 'per cent', k: 'ois2', ref: 'br', rl: 'Bank Rate', ml: '2-year OIS', f: v => v.toFixed(2) + '%', sp: true},
+  {t: 'UK 5-year implied inflation', s: 'per cent a year, RPI, from gilts', k: 'inf5', f: v => v.toFixed(2) + '%'},
+  {t: 'German 2-year vs ECB deposit rate', s: 'per cent, euro-area comparison', k: 'de2', ref: 'dfr', rl: 'ECB deposit rate', ml: 'German 2-year', f: v => v.toFixed(2) + '%', sp: true},
+];
+const col = k => M.cols.indexOf(k);
+const at = (k, i, back = 6) => { const c = col(k); for (let j = i; j >= Math.max(0, i - back); j--) { const v = M.rows[j][c]; if (v != null) return [v, j]; } return [null, i]; };
+const last = k => { const c = col(k); for (let j = M.rows.length - 1; j >= 0; j--) if (M.rows[j][c] != null) return [M.rows[j][c], j]; return [null, 0]; };
+const idxOf = d => { let b = 0; M.rows.forEach((r, i) => { if (r[0] <= d) b = i; }); return b; };
+function nice(lo, hi) {
+  const span = hi - lo || 1, raw = span / 4, p = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * p).find(s => s >= raw);
+  const a = Math.floor(lo / step) * step, b = Math.ceil(hi / step) * step, t = [];
+  for (let v = a; v <= b + step / 2; v += step) t.push(+v.toFixed(6));
+  return t;
+}
+const el = (n, a, p) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); p && p.appendChild(e); return e; };
+const T0 = () => Date.parse(M.rows[0][0]), T1 = () => Date.parse(M.rows[M.rows.length - 1][0]);
+
+function chart(cfg, box) {
+  box.innerHTML = `<h3><span>${esc(cfg.t)}</span><span class="rv"></span></h3><p class="rs">${esc(cfg.s)}${cfg.ref ? ` · <svg class="sw2" viewBox="0 0 22 8"><line x1="0" y1="4" x2="22" y2="4" stroke="currentColor" stroke-width="2"/></svg> ${esc(cfg.ml)} · <svg class="sw2" viewBox="0 0 22 8"><line x1="0" y1="4" x2="22" y2="4" stroke="currentColor" stroke-width="1.5" stroke-dasharray="4 3"/></svg> ${esc(cfg.rl)}` : ''}</p>`;
+  const W = Math.max(260, box.clientWidth), H = 170, ml = 40, mr = 10, mt = 14, mb = 22;
+  const svg = el('svg', {class: 'ch', viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': cfg.t}, box);
+  const keys = [cfg.k].concat(cfg.ref ? [cfg.ref] : []);
+  const vals = M.rows.flatMap(r => keys.map(k => r[col(k)])).filter(v => v != null);
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  if (cfg.k === 'tr' || cfg.k === 'brent' || cfg.k === 'ttf') lo = 0;
+  const ticks = nice(lo, hi), y0 = ticks[0], y1 = ticks[ticks.length - 1];
+  const X = d => ml + (Date.parse(d) - T0()) / (T1() - T0()) * (W - ml - mr), Y = v => mt + (1 - (v - y0) / (y1 - y0)) * (H - mt - mb);
+  ticks.forEach(t => { el('line', {class: 'gd', x1: ml, x2: W - mr, y1: Y(t), y2: Y(t)}, svg); el('text', {x: ml - 6, y: Y(t) + 4, 'text-anchor': 'end'}, svg).textContent = +t.toFixed(2); });
+  for (let m = 0; m < 12; m += 2) { const d = `2026-${String(m + 1).padStart(2, '0')}-01`; if (Date.parse(d) < T0() - 864e5 * 5) continue; el('text', {x: X(d), y: H - 4, 'text-anchor': 'middle'}, svg).textContent = MON[m]; }
+  M.events.forEach((e, n) => { const x = X(e.date); el('line', {class: 'ev', x1: x, x2: x, y1: mt - 2, y2: H - mb}, svg); el('text', {class: 'evn', x: x + 3, y: mt - 3, style: 'stroke:none'}, svg).textContent = n + 1; });
+  const path = (k, step) => { let d = '', lt = null; M.rows.forEach(r => { const v = r[col(k)]; if (v == null) return; const t = Date.parse(r[0]), x = X(r[0]), y = Y(v); if (lt == null || (!step && t - lt > 864e5 * 10)) d += `M${x.toFixed(1)},${y.toFixed(1)}`; else d += step ? `H${x.toFixed(1)}V${y.toFixed(1)}` : `L${x.toFixed(1)},${y.toFixed(1)}`; lt = t; }); return d; };
+  if (cfg.ref) el('path', {class: 'ln ref', d: path(cfg.ref, true)}, svg);
+  el('path', {class: 'ln', d: path(cfg.k)}, svg);
+  const xh = el('line', {class: 'xh', y1: mt, y2: H - mb}, svg), dot = el('circle', {class: 'dot', r: 4}, svg);
+  const hit = el('rect', {x: ml, y: 0, width: W - ml - mr, height: H, fill: 'transparent'}, svg);
+  const pick = ev => { const r = svg.getBoundingClientRect(), x = (ev.clientX - r.left) * W / r.width, t = T0() + (x - ml) / (W - ml - mr) * (T1() - T0()); let b = 0, bd = Infinity; M.rows.forEach((row, i) => { const dd = Math.abs(Date.parse(row[0]) - t); if (dd < bd) { bd = dd; b = i; } }); setHov(b); };
+  hit.addEventListener('pointermove', pick); hit.addEventListener('pointerdown', pick); hit.addEventListener('pointerleave', () => setHov(null));
+  cfg.upd = i => {
+    const [v, j] = i == null ? last(cfg.k) : at(cfg.k, i);
+    const rv = box.querySelector('.rv');
+    if (v == null) { rv.textContent = 'no data'; dot.style.display = 'none'; xh.style.display = i == null ? 'none' : ''; if (i != null) { const x = X(M.rows[i][0]); xh.setAttribute('x1', x); xh.setAttribute('x2', x); } return; }
+    let txt = cfg.f(v); if (cfg.sp) { const [rf] = at(cfg.ref, j, 30); if (rf != null) { const bp = Math.round((v - rf) * 100); txt += ` (${bp >= 0 ? '+' : '−'}${Math.abs(bp)}bp)`; } }
+    rv.textContent = txt + ' · ' + dlab(M.rows[j][0]).replace(/ 2026$/, '');
+    const x = X(M.rows[i == null ? j : i][0]); dot.style.display = ''; dot.setAttribute('cx', X(M.rows[j][0])); dot.setAttribute('cy', Y(v));
+    xh.style.display = i == null ? 'none' : ''; xh.setAttribute('x1', x); xh.setAttribute('x2', x);
+  };
+}
+function setHov(i) { hov = i; CHARTS.forEach(c => c.upd && c.upd(i)); }
+
+function tables() {
+  const P = M.pricing, f2 = v => v == null ? '–' : (+v).toFixed(2) + '%', bp = v => v == null ? '–' : (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v) + 'bp', cls = v => v > 0 ? 'pos' : v < 0 ? 'neg' : '';
+  const mv = v => v == null ? '–' : (v > 0 ? `${v} hikes` : v < 0 ? `${-v} cuts` : 'none');
+  const hd = `<tr><th></th>${P.map(p => `<th>${esc(p.point.replace(/ \(.*/, ''))}<br>${esc(dlab(p.ois_date || p.uk_date).replace(/ 2026$/, ''))}</th>`).join('')}</tr>`;
+  const row = (l, g, c) => `<tr><td>${l}</td>${P.map(p => `<td class="${c ? cls(g(p)) : ''}">${c ? c(g(p)) : f2(g(p))}</td>`).join('')}</tr>`;
+  $('#rprice').innerHTML = `<table>${hd}${row('Bank Rate', p => p.bank_rate)}${row('UK 2-year OIS', p => p.ois_2y)}${row('<b>Spread</b>', p => p.uk_ois_spread_bp, bp)}${row('≈ moves priced', p => p.uk_hikes_priced, mv)}
+  <tr><td colspan="4" style="padding-top:14px;color:var(--mute);font-size:13px">Euro area</td></tr>${row('ECB deposit rate', p => p.ecb_dfr)}${row('German 2-year', p => p.de2y)}${row('<b>Spread</b>', p => p.ea_spread_bp, bp)}${row('≈ moves priced', p => p.ea_hikes_priced, mv)}</table>`;
+  const pc = v => v == null ? '–' : (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(0) + '%';
+  $('#revents').innerHTML = `<table><tr><th>Event</th><th>Transits a day</th><th>Brent</th><th>UK 5-year</th><th>of which inflation</th><th>German 2-year</th></tr>${M.events.map((e, n) => `<tr><td><b style="color:var(--fall)">${n + 1}</b> ${esc(e.name)}<br><span style="color:var(--mute);font-size:13px">${esc(dlab(e.date))}</span></td><td>${(+e.tr_before).toFixed(0)} → ${(+e.tr_after).toFixed(0)}</td><td class="${cls(e.brent_pct)}">${pc(e.brent_pct)}</td><td class="${cls(e.uk5y_bp)}">${bp(e.uk5y_bp)}</td><td class="${cls(e.be_bp)}">${bp(e.be_bp)}</td><td class="${cls(e.de2y_bp)}">${bp(e.de2y_bp)}</td></tr>`).join('')}</table>`;
+  const b = s => M.betas.find(x => x.series === s) || {};
+  $('#rbeta').innerHTML = `<b>Rule of thumb, March to December:</b> each 10% rise in Brent in a week came with about ${b('uk5y_be').bp_per_10pct_brent}bp on UK 5-year implied inflation and ${b('uk5y_real').bp_per_10pct_brent}bp on the real yield, so the move in gilts has been almost all inflation. German 2-year: ${b('de2y').bp_per_10pct_brent}bp.`;
+  $('#evlist').innerHTML = M.events.map((e, n) => `<li><b>${n + 1}</b> ${esc(e.name)}, ${esc(dlab(e.date).replace(/ 2026$/, ''))}: ${esc(e.note)}</li>`).join('');
+  const E = M.uk_energy, mx = Math.max(...E.map(e => e.contrib));
+  const dec = E.find(e => e.month === '2026-12'), jan = E.find(e => e.month === '2027-01');
+  $('#rensub').textContent = `Percentage points of CPI inflation from the Ofgem cap's change on a year earlier, at its ${(M.weights.uk_household_energy * 100).toFixed(1)}% weight. The January cap of £${jan.cap.toLocaleString('en-GB')} lifts it from ${dec.contrib} to ${jan.contrib}pp. From April 2027 the cap is assumed flat (lighter bars).`;
+  $('#ebars').innerHTML = E.map(e => `<div class="${e.month >= '2027-04' ? 'est' : ''}" style="height:${(e.contrib / mx * 100).toFixed(1)}%" title="${esc(e.month)}: ${e.contrib}pp, cap £${e.cap}"><span>${e.contrib.toFixed(1)}</span></div>`).join('');
+  $('#ebx').innerHTML = E.map(e => { const [y, m] = e.month.split('-'); return `<span>${MON[+m - 1]}${m === '01' || e === E[0] ? ' ' + y.slice(2) : ''}</span>`; }).join('');
+  $('#rmethod').innerHTML = `<p><b>Chain.</b> Hormuz transits (IMF PortWatch) → Brent and European gas → UK inflation expectations and gilt yields → what the market expects from the Bank of England. The same chain is shown for the euro area for comparison.</p>
+  <p><b>Rates.</b> The 2-year OIS (overnight index swap) is the market's average expected Bank Rate over the next two years, from the Bank of England's own curve. Its gap over Bank Rate is the cleanest free read of expected hikes or cuts.</p>
+  <p><b>Gas.</b> TTF futures prices cannot be republished for free, so the daily gas price here is ACER's EU LNG price minus ACER's published spread to TTF. Its monthly average matches the World Bank / FRED monthly TTF series.</p>
+  <p><b>Household energy.</b> Ofgem's cap follows wholesale gas with a lag of about three months and roughly half the size of the move. CPI weights are ONS 2026 figures. Updated ${esc(dlab(M.updated))}.</p>`;
+}
+function figs() {
+  const pre = idxOf('2026-02-27');
+  const [b] = last('brent'), [bp0] = at('brent', pre), [g] = last('ttf'), [g0] = at('ttf', pre);
+  const P = M.pricing, L = P[P.length - 1], F = P[0];
+  const E = M.uk_energy, dec = E.find(e => e.month === '2026-12'), jan = E.find(e => e.month === '2027-01');
+  const pc = (a, z) => { const p = Math.round(100 * (a / z - 1)); return (p >= 0 ? '+' : '−') + Math.abs(p) + '%'; };
+  const tile = (l, n, d) => `<div class="fig-c" style="cursor:default"><div class="fig-l">${l}</div><div class="fig-n">${n}</div><div class="fig-d">${d}</div></div>`;
+  $('#rfigs').innerHTML = tile('Brent crude', `$${b.toFixed(0)}<small>/bbl</small>`, `<span style="color:var(--fall)">${pc(b, bp0)}</span> vs pre-war`)
+    + tile('European gas', `€${g.toFixed(0)}<small>/MWh</small>`, `<span style="color:var(--fall)">${pc(g, g0)}</span> vs pre-war`)
+    + tile('UK hikes priced', `${L.uk_hikes_priced > 0 ? '+' : ''}${L.uk_ois_spread_bp}<small>bp</small>`, `${F.uk_ois_spread_bp}bp pre-war`)
+    + tile('Jan energy cap', `+${(jan.contrib - dec.contrib).toFixed(1)}<small>pp</small>`, 'on UK CPI');
+}
+function draw() {
+  if (!M) return;
+  const g = $('#rgrid'); g.innerHTML = '';
+  CHARTS.forEach(c => { const b = document.createElement('div'); b.className = 'rc'; g.appendChild(b); chart(c, b); });
+  setHov(hov); drawn = true;
+}
+function show() {
+  const r = location.hash === '#rates';
+  $('#view-map').hidden = r; $('#view-rates').hidden = !r;
+  $('#t-map').toggleAttribute('aria-current', !r); $('#t-rates').toggleAttribute('aria-current', r);
+  if (r) { $('#t-rates').setAttribute('aria-current', 'page'); if (!drawn) draw(); }
+  else { $('#t-map').setAttribute('aria-current', 'page'); window.trackerMap && setTimeout(() => window.trackerMap.invalidateSize(), 0); }
+}
+document.addEventListener('click', e => { const g = e.target.closest('[data-go]'); if (g) { location.hash = g.dataset.go; window.scrollTo(0, 0); } });
+window.addEventListener('hashchange', show);
+let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (location.hash === '#rates') draw(); else drawn = false; }, 150); });
+fetch('data/macro.json').then(r => r.json()).then(d => {
+  M = d; figs(); tables();
+  const [, j] = last('ois2'); $('#upd').textContent = 'Rates data to ' + dlab(M.rows[j][0]);
+  show();
+}).catch(e => { $('#rgrid').innerHTML = `<p class="sub">Rates data did not load: ${esc(e.message)}</p>`; show(); });
+}
+</script>
+</body>
+</html>

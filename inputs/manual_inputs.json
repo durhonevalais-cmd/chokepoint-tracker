@@ -1,0 +1,47 @@
+{
+  "_about": "Figures entered by hand because no free feed exists. Both the tracker (map) and macro/transmission.py read this file. When you change a value, update its as_of and source. Units are in each key's name.",
+  "updated": "2026-12-10",
+
+  "ofgem_cap_gbp": {
+    "_note": "Typical dual-fuel direct debit bill, annualised, on the pre-July-2026 consumption basis so quarters compare. Add the next quarter when Ofgem announces it (late Feb, May, Aug, Nov).",
+    "source": "Ofgem price cap announcements",
+    "values": {"2025-10": 1755, "2026-01": 1758, "2026-04": 1641, "2026-07": 1862, "2026-10": 1935, "2027-01": 2451}
+  },
+
+  "ecb_deposit_rate_pct": {
+    "source": "ECB monetary policy decisions",
+    "changes": [
+      {"from": "2025-06-11", "rate": 2.00},
+      {"from": "2026-06-11", "rate": 2.25},
+      {"from": "2026-09-10", "rate": 2.50}
+    ]
+  },
+
+  "cpi_weights": {
+    "uk_household_energy": {"value": 0.0320, "as_of": "2026", "source": "ONS CDID CJVF, CPI weight 04.5 electricity, gas and other fuels = 31.98 per 1000 (2026). Includes a small amount of liquid and solid fuel.", "verified": true},
+    "uk_motor_fuel": {"value": 0.0264, "as_of": "2026", "source": "ONS CDID CJXR, CPI weight 07.2.2 fuels and lubricants = 26.37 per 1000 (2026)", "verified": true},
+    "ea_energy": {"value": 0.0903, "as_of": "2026", "source": "Eurostat HICP item weights 2026, energy = 90.3 per 1000", "verified": true}
+  },
+
+  "hormuz_dark_transit_mbd": {
+    "value": 4.8, "as_of": "2026-11-22",
+    "source": "Lloyd's List Intelligence Hormuz brief 3 Dec 2026: 75 non-Iranian-linked tanker and gas carrier transits in week 16-22 Nov (~11/day) x 2025 average tanker size x calibrated barrels per dwt"
+  },
+
+  "bypass_routes": {
+    "_note": "cap and now in mb/d; pre = pre-war flow where relevant. Sea routes are listed in the tracker with live PortWatch estimates and need no numbers here.",
+    "6": [
+      {"name": "Saudi East-West pipeline to Yanbu", "cap": 7.0, "now": 5.8, "pre": 0.77, "as_of": "2026-10-06", "source": "Saudi energy minister via Al Jazeera, 6 Oct 2026; pre-war = Jan-Feb 2026 average"},
+      {"name": "UAE Habshan-Fujairah (ADCOP)", "cap": 1.8, "now": 1.62, "pre": 1.17, "as_of": "2026-03", "source": "Argus 30 Oct 2026 (capacity); Al Jazeera 27 Mar 2026 (March Fujairah exports). Second 1.5 mb/d line due 2027"},
+      {"name": "Iran Goreh-Jask", "cap": 0.3, "now": 0.065, "pre": 0, "as_of": "2026-03", "source": "EIA effective capacity; S&P Global (CAS) March exports"},
+      {"name": "Iraq Kirkuk-Ceyhan", "cap": 0.5, "now": 0.12, "pre": 0.2, "as_of": "2026-11-17", "source": "The National, 17 Nov 2026; 0.5 mb/d is the near-term target"}
+    ],
+    "1": [{"name": "SUMED pipeline (Ain Sukhna to Sidi Kerir)", "cap": 2.5, "now": 2.14, "as_of": "2026-08", "source": "EIA capacity; Kpler via Ahram Online, Aug 2026 Sidi Kerir loadings"}],
+    "3": [
+      {"name": "Baku-Tbilisi-Ceyhan", "cap": 1.2, "now": null, "as_of": "", "source": "bp"},
+      {"name": "Kirkuk-Ceyhan", "cap": 0.5, "now": 0.12, "as_of": "2026-11-17", "source": "The National"}
+    ],
+    "10": [{"name": "Kiel Canal", "cap": 0.2, "now": null, "as_of": "", "source": "EIA; small product tankers only"}],
+    "2": [{"name": "Trans-Panama Pipeline", "cap": 0.86, "now": null, "as_of": "", "source": "EIA"}]
+  }
+}
