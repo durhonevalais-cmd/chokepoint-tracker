@@ -2,3 +2,4 @@ _site/
 __pycache__/
 macro/out/
 *.sqlite
+map-prototype/site/data/ships.json

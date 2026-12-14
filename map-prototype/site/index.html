@@ -163,7 +163,7 @@ td.pos,td.neg{font-weight:600}
 <header>
   <div>
     <h1>Visible oil flow through Hormuz has fallen from about 21 mb/d to almost nothing</h1>
-    <p class="dek">Estimated oil volume at 28 shipping chokepoints, from the tonnage of tankers IMF PortWatch sees on AIS, calibrated to EIA flows. Drag the timeline to compare any month since January 2025 with the 2025 average. <span class="if-ships">Dots are sample tankers at each chokepoint, at real PortWatch traffic levels, coloured by estimated cargo. </span>Click a chokepoint or port for detail.</p>
+    <p class="dek">Estimated oil volume at 28 shipping chokepoints, from the tonnage of tankers IMF PortWatch sees on AIS, calibrated to EIA flows. Drag the timeline to compare any month since January 2025 with the 2025 average. <span class="if-ships if-sample">Dots are sample tankers at each chokepoint, at real PortWatch traffic levels, coloured by estimated cargo. </span><span class="if-ships if-live">Dots are real tankers broadcasting AIS near the main chokepoints, refreshed every hour, coloured by estimated cargo. </span>Click a chokepoint or port for detail.</p>
     <div class="seg" role="group" aria-label="Measure"><button id="m-mbd" aria-pressed="true">Oil volume, mb/d (est.)</button><button id="m-tpd" aria-pressed="false">Tanker transits a day</button></div>
   </div>
   <div class="figs" id="figs" aria-live="polite"></div>
@@ -182,7 +182,7 @@ td.pos,td.neg{font-weight:600}
   <div class="tl-lab" id="tllab"></div>
 </div>
 <div class="shipbar show" id="shipbar">
-  <label class="shiptog"><input type="checkbox" id="shipson" checked> Ships <span class="sample">Sample</span></label>
+  <label class="shiptog"><input type="checkbox" id="shipson" checked> Ships <span class="sample" id="shiptag">Sample</span></label>
   <div class="tl-body"><input type="range" id="frame" min="0" max="48" value="48" aria-label="Ship position time"><div class="tl-x"><span>24 h ago</span><span>12 h</span><span>Now</span></div></div>
   <div class="tl-lab" id="framelab"></div>
 </div>
@@ -193,7 +193,8 @@ td.pos,td.neg{font-weight:600}
     <p><b>Oil and LNG flows:</b> <a href="https://www.eia.gov/international/content/analysis/special_topics/World_Oil_Transit_Chokepoints">US EIA, World Oil Transit Chokepoints</a> (updated 3 Mar 2026). <b>Hormuz context:</b> <a href="https://www.lloydslistintelligence.com/resources/blog/strait-of-hormuz-brief-03-december-2026">Lloyd's List Intelligence Strait of Hormuz brief, 3 Dec 2026</a>; <a href="https://www.ogj.com/pipelines-transportation/lng/news/55406923/qatarenergy-nfe-lng-train-1-to-start-1h-2027-ras-laffan-repairs-to-take-3-years">Oil &amp; Gas Journal, 22 Sep 2026</a>; <a href="https://www.aljazeera.com/economy/2026/3/27/saudi-uae-iraq-can-three-pipelines-help-oil-escape-strait-of-hormuz">Al Jazeera, 27 Mar 2026</a>.</p>
   </div>
   <div>
-    <p class="if-ships"><b>Ship positions in the Gulf are synthetic sample data</b>, generated in the same SQLite shape as the project's Open Waters AIS logger so the live feed can drop in. The live version will credit: Data: AISHub contributors.</p>
+    <p class="if-ships if-live"><b>Ships:</b> Data: AISHub contributors via <a href="https://openwaters.io/ais">Open Waters AIS</a>. Latest position of each tanker heard in the last few hours, refreshed hourly; ships that switch AIS off are not shown. Cargo is estimated from size and AIS type, so it is a guide, not a manifest.</p>
+    <p class="if-ships if-sample"><b>Ship positions in the Gulf are synthetic sample data</b>, generated in the same SQLite shape as the project's Open Waters AIS logger so the live feed can drop in. The live version will credit: Data: AISHub contributors.</p>
     <p><b>Basemap:</b> <a href="https://www.naturalearthdata.com">Natural Earth</a> (public domain).</p>
   </div>
 </footer>
@@ -316,7 +317,7 @@ function regionTable() {
     if (e.unit === 'bbl') r.oil += e.vol; else if (e.commodity === 'LNG') r.lng += e.vol;
   });
   const rows = Object.entries(t).sort((a, b) => b[1].oil - a[1].oil);
-  return `<h3>Laden cargo at sea now, by chokepoint <span class="sample">Sample</span></h3><div class="vol"><span class="h">Nearest to</span><span class="h n">Oil, m bbl</span><span class="h n">LNG, k m³</span>
+  return `<h3>Laden cargo at sea now, by chokepoint ${badge()}</h3><div class="vol"><span class="h">Nearest to</span><span class="h n">Oil, m bbl</span><span class="h n">LNG, k m³</span>
   ${rows.map(([k, r]) => `<span>${esc(k.replace('Strait of ', '').replace(' Strait', ''))}</span><span class="n">${(r.oil / 1e6).toFixed(1)}</span><span class="n">${Math.round(r.lng / 1000)}</span>`).join('')}</div>
   <p class="sub" style="margin-top:6px">From each ship's estimate at the time on the ship bar. Ships are invented; the method is the one live data will use.</p>`;
 }
@@ -398,7 +399,7 @@ function cpPanel(c) {
     <p class="note">PortWatch sees ${c.tpd[L]} tanker transits a day in ${esc(monLabel(L))}, about ${c.mbd[L] < 1 ? c.mbd[L].toFixed(2) : c.mbd[L].toFixed(1)} mb/d. Lloyd's List Intelligence counted 75 tanker and gas carrier transits by non-Iranian-linked ships in the week of 16-22 November, about 11 a day. At 2025's average tanker size the same method would put that near 5 mb/d, so in late 2026 most of what still moved seemed to cross with AIS switched off.</p>
     <p class="sub">Hormuz carried about 20% of world oil consumption in 1H 2025 (EIA).</p>
     <button class="golink" data-go="rates"><b>What this means for UK rates and inflation →</b><span>From tanker counts to oil and gas prices, gilt yields and Bank of England pricing</span></button>
-    ${D.ships ? `<button class="btn" data-ships>Show Gulf ships and cargo <span class="tag" style="background:none;color:inherit;padding:0">(sample data)</span></button>` : ''}`;
+    ${D.ships ? `<button class="btn" data-ships>Show Gulf ships and cargo ${D.ships.sample !== false ? '<span class="tag" style="background:none;color:inherit;padding:0">(sample data)</span>' : ''}</button>` : ''}`;
   } else if (!c.major) h += `<p class="sub">Secondary chokepoint in PortWatch; EIA does not publish oil flows for it.</p>`;
   $('#panel').innerHTML = h;
   if (c.id === 6) hormuzDaily();
@@ -433,7 +434,7 @@ function shipPanel(i) {
   const cls = v.length >= 320 ? 'VLCC or Q-Max size' : v.length >= 265 ? 'Suezmax or large LNG size' : v.length >= 220 ? 'Aframax or VLGC size' : 'MR or smaller';
   const e = v.est || {};
   const volTxt = e.vol ? (e.unit === 'bbl' ? `${(e.vol / 1e6).toFixed(2)} million bbl` : `${Math.round(e.vol / 1000)}k m³${e.bcf ? ` (${e.bcf} bcf of gas)` : ''}`) : (e.laden === 'unsure' ? 'not estimated' : 'none (in ballast)');
-  $('#panel').innerHTML = `<button class="back" data-back>← Overview</button><span class="sample">Sample ship</span><h2>${esc(v.name || 'Unknown')}</h2><p class="sub">AIS type ${esc(v.type)} · ${esc(e.cls || cls)}</p>
+  $('#panel').innerHTML = `<button class="back" data-back>← Overview</button>${badge('Sample ship')}<h2>${esc(v.name || 'Unknown')}</h2><p class="sub">AIS type ${esc(v.type)} · ${esc(e.cls || cls)}</p>
   <h3>Cargo estimate</h3><div class="big">${esc(volTxt)}</div>
   <dl><dt>State</dt><dd>${esc({laden: 'Laden', ballast: 'In ballast (empty)', unsure: 'Unsure'}[e.laden] || '')}</dd><dt>Commodity</dt><dd>${esc(e.commodity || '')}</dd>
   <dt>Last loading</dt><dd>${e.terminal ? esc(e.terminal) + (e.loaded_at ? ', ' + esc(e.loaded_at.slice(5, 16).replace('T', ' ')) + ' UTC' : '') : 'not seen at a terminal in the log'}</dd>${e.dest_terminal ? `<dt>Bound for</dt><dd>${esc(e.dest_terminal)}</dd>` : ''}</dl>
@@ -445,6 +446,7 @@ function shipPanel(i) {
   <p class="note">Invented vessel. The estimate uses only what AIS broadcasts, the same way it will on live data.</p>`;
 }
 
+const badge = (t = 'Sample') => `<span class="sample">${D.ships?.sample === false ? 'Live AIS' : esc(t)}</span>`;
 const KIND = k => 'k-' + String(k || 'crude').replace(/ /g, '-');
 function gulfTotals() {
   const g = D.ships.gulf_gate_lon, t = {}, n = {laden: 0, ballast: 0, unsure: 0, dark: 0};
@@ -464,7 +466,7 @@ function gulfPanel() {
   const {t, n} = gulfTotals(), f = (v, u) => u === 'bbl' ? (v / 1e6).toFixed(1) + 'm bbl' : Math.round(v / 1000) + 'k m³';
   const order = ['crude', 'products', 'LNG', 'LPG'].filter(k => t[k]);
   const crude = t.crude || {in: 0, out: 0}, lng = t.LNG || {in: 0, out: 0};
-  $('#panel').innerHTML = `<button class="back" data-back>← All chokepoints</button><span class="sample">Sample data</span><h2>Cargo at sea in the Gulf</h2>
+  $('#panel').innerHTML = `<button class="back" data-back>← All chokepoints</button>${badge('Sample data')}<h2>Cargo at sea in the Gulf</h2>
   <p class="sub">Estimated laden cargo on tankers broadcasting AIS at the selected time. Inside means west of Hormuz.</p>
   <div class="big">${(crude.in / 1e6).toFixed(1)}m bbl of crude inside the Gulf</div>
   <p class="sub" style="margin:0">${(crude.out / 1e6).toFixed(1)}m bbl outside. ${Math.round(lng.in / 1000)}k m³ of LNG inside (${(lng.in * 600 * 35.3147 / 1e9).toFixed(1)} bcf), ${Math.round(lng.out / 1000)}k m³ outside.</p>
@@ -519,7 +521,7 @@ function drawShips() {
     if (!shipLayer.hasLayer(m)) shipLayer.addLayer(m);
   });
   const t = new Date(D.ships.frames[frame]);
-  $('#framelab').innerHTML = `${String(t.getUTCHours()).padStart(2, '0')}:${String(t.getUTCMinutes()).padStart(2, '0')} UTC<small>${n} tankers with a signal</small>`;
+  $('#framelab').innerHTML = `${D.ships.frames.length < 2 ? 'As of ' : ''}${String(t.getUTCHours()).padStart(2, '0')}:${String(t.getUTCMinutes()).padStart(2, '0')} UTC<small>${n} tankers with a signal</small>`;
 }
 const VIEWS = {gulf: [[22.5, 47.5], [30.5, 60.5]], red: [[10, 31], [32, 45]], asia: [[-9, 95], [42, 142]], eu: [[34, -12], [62, 42]], am: [[5, -100], [32, -60]], world: [[-50, -150], [70, 160]]};
 
@@ -549,12 +551,13 @@ map.on('zoomend', () => { drawShips(); const z = map.getZoom(); D.cp?.chokepoint
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { styleLand(); colours(); drawCps(); drawShips(); });
 new MutationObserver(() => { styleLand(); colours(); drawCps(); drawShips(); }).observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
 
-const legend = () => $('#legend').innerHTML = (shipsOn ? `<b>Sample ships, est. cargo</b><br><i style="background:var(--crude)"></i>crude <i style="background:var(--prod)"></i>products <i style="background:var(--lng)"></i>LNG <i style="background:var(--lpg)"></i>LPG<br>Filled = laden · hollow = ballast<br>` : '') + `<b>${metric === 'mbd' ? 'Oil volume, est. mb/d' : 'Tanker transits a day'}</b><br><i style="background:var(--fall)"></i>down 15% or more vs 2025<br><i style="background:var(--rise)"></i>up 15% or more<br><i style="background:var(--flat)"></i>within 15%<br>Ring = 2025 average · ◆ port`;
+const legend = () => $('#legend').innerHTML = (shipsOn ? `<b>${D.ships?.sample === false ? 'Tankers on AIS' : 'Sample ships'}, est. cargo</b><br><i style="background:var(--crude)"></i>crude <i style="background:var(--prod)"></i>products <i style="background:var(--lng)"></i>LNG <i style="background:var(--lpg)"></i>LPG<br>Filled = laden · hollow = ballast<br>` : '') + `<b>${metric === 'mbd' ? 'Oil volume, est. mb/d' : 'Tanker transits a day'}</b><br><i style="background:var(--fall)"></i>down 15% or more vs 2025<br><i style="background:var(--rise)"></i>up 15% or more<br><i style="background:var(--flat)"></i>within 15%<br>Ring = 2025 average · ◆ port`;
 legend();
 
 const get = u => fetch(u).then(r => { if (!r.ok) throw new Error(u + ' ' + r.status); return r.json(); });
 Promise.all([get('data/world.json'), get('data/gulf.json'), get('data/chokepoints.json'), get('data/ships.json').catch(() => null)]).then(([world, gulf, cp, ships]) => {
   D = {cp, ships};
+  if (ships) { const live = ships.sample === false; document.querySelectorAll(live ? '.if-sample' : '.if-live').forEach(e => e.remove()); $('#shiptag').textContent = live ? 'Live AIS, hourly' : 'Sample'; if (ships.frames.length < 2) $('#frame').closest('.tl-body').style.visibility = 'hidden'; }
   if (!ships) { shipsOn = false; $('#shipbar').remove(); document.querySelectorAll('.if-ships').forEach(e => e.remove()); legend(); }
   $('#pulled').textContent = new Date(cp.pulled + 'T12:00Z').toLocaleDateString('en-GB', {day: 'numeric', month: 'short', year: 'numeric'}) + `; ${monLabel(cp.months.length - 1)} runs to day ${cp.partial_last}`;
   mo = cp.months.length - 1; $('#month').max = mo; $('#month').value = mo;

@@ -1,9 +1,10 @@
-name: Daily data update
+name: Update and publish
 
 on:
   schedule:
-    - cron: "30 7 * * *"   # 07:30 UTC every day
-  workflow_dispatch:        # run it by hand from the Actions tab
+    - cron: "30 7 * * *"   # daily data refresh, 07:30 UTC
+    - cron: "5 * * * *"    # hourly ship snapshot
+  workflow_dispatch:        # run everything by hand from the Actions tab
   push:
     branches: [main]
     paths-ignore: ["**/raw/**", "**/data/*.json"]
@@ -20,7 +21,9 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
+    env:
+      DAILY: ${{ github.event_name != 'schedule' || github.event.schedule == '30 7 * * *' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -28,15 +31,20 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements.txt
-      - name: Refresh data (a failed source keeps its old data)
+      - name: Refresh data (daily; a failed source keeps its old data)
+        if: env.DAILY == 'true'
         run: python update_all.py || echo "Some steps failed; their previous data stays in place."
       - name: Save the new data to the repository
+        if: env.DAILY == 'true'
         run: |
           git config user.name "tracker-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add map-prototype/raw macro/raw map-prototype/site/data
           git diff --cached --quiet || git commit -m "Daily data update $(date -u +%F)"
           git push
+      - name: Snapshot of live tankers (not saved to the repository)
+        run: python fetch_live_ships.py || echo "Ship snapshot failed; publishing without ships."
+        working-directory: map-prototype
       - run: python build_public.py
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
