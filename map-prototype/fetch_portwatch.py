@@ -26,16 +26,40 @@ START = (2025, 1)
 
 def q(**p):
     p.setdefault("f", "json")
-    for attempt in range(4):
+    for attempt in range(2):
         r = requests.get(URL, params=p, headers=UA, timeout=(20, 60))
         r.raise_for_status()
         j = r.json()
         if "features" in j:
             return j
-        if attempt == 3 or j.get("error", {}).get("code") != 429:
+        if attempt == 1 or j.get("error", {}).get("code") != 429:
             raise RuntimeError(json.dumps(j)[:400])
         print("  quota reached, waiting a minute", flush=True)
         time.sleep(65)
+
+
+HUB_CSV = "https://portwatch.imf.org/api/download/v1/items/3da2b9ca97684916b75c4013f95d18ab/csv?layers=0&redirect=true"
+
+
+def from_hub_csv(todo):
+    """Fallback when the query API is over its shared quota: PortWatch's cached full CSV download."""
+    import io
+    import pandas as pd
+    r = requests.get(HUB_CSV, headers=UA, timeout=(20, 300))
+    r.raise_for_status()
+    df = pd.read_csv(io.BytesIO(r.content), low_memory=False)
+    df.columns = [c.lower() for c in df.columns]
+    d = pd.to_datetime(df["date"], utc=True, errors="coerce", format="mixed")
+    df = df.assign(day=d.dt.date, year=d.dt.year, month=d.dt.month).dropna(subset=["day"])
+    df = df[df.year >= START[0]]
+    g = df.groupby(["portid", "year", "month"])[["n_tanker", "capacity_tanker"]].sum()
+    stats = {(int(y), int(m)): {} for y, m in todo}
+    for (pid, y, m), row in g.iterrows():
+        if (int(y), int(m)) in stats:
+            stats[(int(y), int(m))][pid] = (row.n_tanker, row.capacity_tanker)
+    hz = {dd: int(n) for dd, n in df[df.portid == "chokepoint6"][["day", "n_tanker"]].itertuples(index=False)}
+    print(f"  hub CSV: {len(df)} rows", flush=True)
+    return stats, hz
 
 
 def month_list(end):
@@ -81,16 +105,6 @@ def main():
     todo = months if full else months[-3:]
     stats = json.dumps([{"statisticType": "sum", "onStatisticField": "n_tanker", "outStatisticFieldName": "n"},
                         {"statisticType": "sum", "onStatisticField": "capacity_tanker", "outStatisticFieldName": "c"}])
-    got = 0
-    for y, m in todo:
-        rows = q(where=f"year={y} AND month={m}", groupByFieldsForStatistics="portid", outStatistics=stats)["features"]
-        for a in (f["attributes"] for f in rows):
-            tank.setdefault(a["portid"], {})[(y, m)] = a["n"] or 0
-            capm.setdefault(a["portid"], {})[(y, m)] = a["c"] or 0
-        got += bool(rows)
-        print(f"  {y}-{m:02d}: {len(rows)} chokepoints", flush=True)
-        time.sleep(8)
-    # Hormuz daily counts for the months fetched
     hz = {}
     if os.path.exists(F_HZ):
         for line in open(F_HZ):
@@ -98,11 +112,31 @@ def main():
                 k, *v = line.split()
                 y, m = map(int, k.split("-"))
                 hz.update({dt.date(y, m, i + 1): int(x) for i, x in enumerate(v)})
-    y0, m0 = todo[0]
-    rows = q(where=f"portid='chokepoint6' AND (year>{y0} OR (year={y0} AND month>={m0}))", outFields="date,n_tanker",
-             orderByFields="date", resultRecordCount=2000, returnGeometry="false")["features"]
-    for a in (f["attributes"] for f in rows):
-        hz[day_of(a["date"])] = int(a["n_tanker"] or 0)
+    got = 0
+    try:
+        for y, m in todo:
+            rows = q(where=f"year={y} AND month={m}", groupByFieldsForStatistics="portid", outStatistics=stats)["features"]
+            for a in (f["attributes"] for f in rows):
+                tank.setdefault(a["portid"], {})[(y, m)] = a["n"] or 0
+                capm.setdefault(a["portid"], {})[(y, m)] = a["c"] or 0
+            got += bool(rows)
+            print(f"  {y}-{m:02d}: {len(rows)} chokepoints", flush=True)
+            time.sleep(8)
+        y0, m0 = todo[0]
+        rows = q(where=f"portid='chokepoint6' AND (year>{y0} OR (year={y0} AND month>={m0}))", outFields="date,n_tanker",
+                 orderByFields="date", resultRecordCount=2000, returnGeometry="false")["features"]
+        for a in (f["attributes"] for f in rows):
+            hz[day_of(a["date"])] = int(a["n_tanker"] or 0)
+    except Exception as e:
+        print(f"  query API failed ({str(e)[:120]}); using the full CSV download instead", flush=True)
+        st, hz_csv = from_hub_csv(months)
+        got = 0
+        for (y, m), per in st.items():
+            for pid, (n, c) in per.items():
+                tank.setdefault(pid, {})[(y, m)] = n
+                capm.setdefault(pid, {})[(y, m)] = c
+            got += bool(per)
+        hz.update(hz_csv)
     last = max(hz)
     months = [mm for mm in months if mm <= (last.year, last.month)]
     if len(tank) < 25 or len(months) < 23 or not got:
