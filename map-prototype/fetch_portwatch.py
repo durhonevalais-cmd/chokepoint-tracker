@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Refresh raw/ from the IMF PortWatch ArcGIS API (free; IMF PortWatch terms apply).
 
-Pages through the daily rows since 2025 and sums them here, which avoids the API's statistics quirks.
+Monthly and yearly sums come from the API's statistics queries; Hormuz daily counts are paged.
     pip install requests
     python fetch_portwatch.py
 then `python build_chokepoints.py`.
@@ -16,7 +16,6 @@ import requests
 URL = "https://services9.arcgis.com/weJ1QsnbMYJlCHdG/arcgis/rest/services/Daily_Chokepoints_Data/FeatureServer/0/query"
 RAW = os.path.join(os.path.dirname(os.path.abspath(__file__)), "raw")
 UA = {"User-Agent": "chokepoint-cargo-tracker/0.2"}
-FIELDS = "portid,date,year,month,n_tanker,capacity_tanker"
 
 
 def q(**p):
@@ -33,7 +32,7 @@ def q(**p):
             if attempt == 2:
                 raise
             print("retrying after:", e)
-            time.sleep(10)
+            time.sleep(65)   # the service allows a fixed number of request units a minute
 
 
 def day_of(a):
@@ -45,28 +44,32 @@ def day_of(a):
     raise ValueError(f"unreadable date {d!r}")
 
 
-rows, offset = [], 0
-for _ in range(60):   # at most 60 pages of 2,000 rows; stops early when the service says there is no more
-    j = q(where="year>2024", outFields=FIELDS, orderByFields="date,portid", resultOffset=offset,
-          resultRecordCount=2000, returnGeometry="false")
-    page = [f["attributes"] for f in j["features"]]
-    rows += page
-    offset += len(page)
-    print(f"  page {_ + 1}: {len(page)} rows", flush=True)
-    if not page or (len(page) < 2000 and not j.get("exceededTransferLimit")):
-        break
-print(f"{len(rows)} daily rows")
+def stats(where, group, field):
+    out = json.dumps([{"statisticType": "sum", "onStatisticField": field, "outStatisticFieldName": "v"}])
+    return [f["attributes"] for f in q(where=where, groupByFieldsForStatistics=group, outStatistics=out)["features"]]
 
-tank, cap, hz = {}, {}, {}
-for a in rows:
-    d, pid = day_of(a), a["portid"]
-    m = (d.year, d.month)
-    tank.setdefault(pid, {})[m] = tank.get(pid, {}).get(m, 0) + (a.get("n_tanker") or 0)
-    cap.setdefault(pid, {})[d.year] = cap.get(pid, {}).get(d.year, 0) + (a.get("capacity_tanker") or 0)
-    if pid == "chokepoint6":
-        hz[d] = a.get("n_tanker") or 0
+
+# Sums are done by the server (a few hundred rows), which keeps within PortWatch's request quota.
+tank, cap = {}, {}
+for a in stats("year>2024", "portid,year,month", "n_tanker"):
+    tank.setdefault(a["portid"], {})[(int(a["year"]), int(a["month"]))] = int(a["v"] or 0)
+for a in stats("year>2024", "portid,year", "capacity_tanker"):
+    cap.setdefault(a["portid"], {})[int(a["year"])] = a["v"] or 0
+hz, offset = {}, 0
+for _ in range(5):
+    j = q(where="portid='chokepoint6' AND year>2024", outFields="date,n_tanker", orderByFields="date",
+          resultOffset=offset, resultRecordCount=1000, returnGeometry="false")
+    page = [f["attributes"] for f in j["features"]]
+    for a in page:
+        hz[day_of(a)] = int(a.get("n_tanker") or 0)
+    offset += len(page)
+    if len(page) < 1000 and not j.get("exceededTransferLimit"):
+        break
+print(f"{len(tank)} chokepoints, {len(hz)} Hormuz days")
 
 months = sorted({m for v in tank.values() for m in v})
+if len(tank) < 25 or len(months) < 23 or len(hz) < 600:   # sanity check before overwriting good data
+    raise SystemExit(f"PortWatch answer looks incomplete ({len(tank)} chokepoints, {len(months)} months, {len(hz)} days); raw/ left unchanged")
 years = sorted({y for v in cap.values() for y in v})
 order = lambda s: int(s.replace("chokepoint", ""))
 last = max(hz)
